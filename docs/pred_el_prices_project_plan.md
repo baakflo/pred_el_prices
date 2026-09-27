@@ -746,6 +746,27 @@ edition, primary battery:
   gain. Greedy is within 1 % of the MILP optimum. CVaR with λ = 1 raises the worst-5 %-days
   mean by ≥ 10 % for ≤ 1 point of mean share.
 
+**Results (2026-09-27, `_scratch/ef_compare/schedule_selection.py`,
+`runs/replay-2526/schedule_selection.json`, 354 days, 90 scenarios per day):**
+
+| share of perfect | K = 4 | K = 8 | K = 24 |
+|---|---|---|---|
+| Gaussian, first K | 92.9 % | 93.4 % | 94.5 % |
+| Gaussian, greedy | 93.9 % | 94.3 % | 94.8 % |
+| empirical, first K | 93.6 % | 94.1 % | 95.2 % |
+| **empirical, greedy** | **94.6 %** | **95.1 %** | **95.8 %** |
+
+A (q50) 92.2 %. Empirical greedy K = 24: +8.7 EUR/day/MW over A (≈ 3.2 kEUR/MW a year),
+DM 9.6; vs Gaussian greedy +2.5, DM 6.6. Nov–Feb 83.5 → 89.7 %, May–Aug 95.7 → 97.9 %.
+Spread coverage (5–95 %): empirical 76.6 %, Gaussian 67.5 % (below-p5 18.5 % vs 26.5 %).
+- **P64 fails on two legs.** Holds: K = 24 at 95.8 %; K = 4 takes 68 % of the K = 24 gain;
+  greedy within 0.02 % of the exact MILP on 20 days (all proved optimal). Fails: coverage
+  76.6 % < 80 %; CVaR does not protect: λ = 0.5 / 1 / 2 cost 0.1 / 0.5 / 1.0 points of mean
+  share and do 2.8–4.4 % worse than A on A's worst 5 % of days. Per-day CVaR over the
+  day's own scenarios does not anticipate which days go wrong.
+- Practical reading: 4 well-chosen schedules from empirical scenarios (94.6 %) already beat
+  24 random Gaussian ones (94.7 % in P62 with a different draw) almost equally; 8 reach 95 %.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
