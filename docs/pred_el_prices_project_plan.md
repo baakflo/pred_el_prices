@@ -611,6 +611,23 @@ settled revenue equals the LP objective.
 - The fixed baseline is weaker than intended: with SOC starting at 50 % its 2-hour
   windows round-trip only ~1 MWh. It is no fair "no forecast" benchmark; naive is.
 
+### Registered experiment (2026-09-27): a year of battery value, evening edition
+
+P59 used the morning edition, which publishes ~25 minutes before the gate: too late to
+bid in practice. The evening edition (21:50 UTC on D−2) is the usable one. Replay
+`pep evening-nets` on a pod over 2025-10-01..2026-09-24 (the 15-minute auction era; PIT
+seed b16 before the start; 12Z features `data/dataset/ens_features_12z_2526.parquet`),
+saving both editions' logs so the year never needs replaying again
+(`runs/replay-2526/`). Battery as in P59 (1 cycle; 2 cycles and 1 h / 4 h durations
+reported without predictions). Naive = D−1 actuals, known at the evening run.
+- **P60.** Over the year, evening nets earn ≥ 90 % of perfect-foresight revenue and
+  ≥ 20 EUR/day/MW over naive (DM > 3). Morning − evening revenue differs by < 1 % of the
+  perfect revenue (P53 found no cost). The share is lower in Nov–Feb than in May–Aug by
+  ≥ 2 points (fewer solar dips, more scarcity spikes).
+- **P61 (loss decomposition, descriptive).** The worst 10 % of days carry ≥ 40 % of the
+  revenue nets lose against perfect foresight; the largest losses fall on days with
+  negative prices or evening peaks above 250 EUR/MWh.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
