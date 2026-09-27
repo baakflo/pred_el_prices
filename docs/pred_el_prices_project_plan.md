@@ -507,6 +507,39 @@ bundles trained once, both configurations from the same bundles):**
 **Decision:** run the networks in the evening edition, flagged as before; the morning run
 replaces them.
 
+### Registered experiment (2026-09-27): nets vs energyforecast.de
+
+energyforecast.de is the commercial benchmark shown on the site. Its pre-gate snapshots
+live in the private benchmarks repo (`energyforecast/YYYY/energyforecast_YYYYMMDD[_late].json`,
+2026-08-13 onward; 08-27 has only a post-auction file and is excluded). Their forecast
+runs up to about a week ahead; the day-ahead comparison uses delivery day D from the
+snapshot taken on D−1, preferring the `_late` (09:45 UTC) file and falling back to the
+early one. Our side: the nets' morning forecast from `nets_log` (the gate-safe production
+replay for days up to 09-24, live from 09-25; reported separately), and LEAR from the
+live site log. Hourly resolution, actuals from the ENTSO-E cache, every day on which all
+compared series exist.
+- **P56.** The nets beat energyforecast on day-ahead MAE by more than 5 EUR/MWh over
+  the matched days, and DM on daily MAE (EF − nets) exceeds 2. LEAR already beat them;
+  the nets widen that lead.
+- **P57.** energyforecast's own error grows with lead: its MAE for D+2 is at least 1.2×
+  its D+1 MAE, and D+6 at least 1.5×. (Descriptive; it sizes the horizon extension below.)
+
+## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
+
+Next after the website. User's agenda, pinned here:
+1. **Extend the forecast horizon** beyond D+1 (energyforecast publishes about a week).
+   Weather inputs exist to about +6 days (ENS), load and RES forecasts do not, so the
+   longer leads run on surrogates only.
+2. **Measure what the extra days are worth to a battery, not in MAE.** A battery earns by
+   cycling; knowing that prices are high or low in a week barely changes today's cycle.
+   The test: a battery dispatch model (1–2 cycles/day, e.g. 1 MW / 2 MWh, efficiency and
+   cycle limits) optimised with a lookahead of 1, 2, 3 … 7 days of forecast prices,
+   rolling daily, settled on actual prices. Report realised revenue against perfect
+   foresight per lookahead length. Expected shape: most of the value is in D+1, the
+   marginal day falls fast, and the longer lookahead matters mainly around multi-day
+   events (dunkelflaute, long sunny stretches) and for larger storage durations.
+   Predictions to be registered before the run.
+
 ## Status addendum (2026-09-23, afternoon): scarcity inputs for the tree correction — registered
 
 **Why.** The best honest model (GBM on low-hinge gate-safe LEAR, `lear-gbm-de-…094701`)
