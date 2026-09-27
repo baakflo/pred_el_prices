@@ -628,6 +628,35 @@ reported without predictions). Naive = D−1 actuals, known at the evening run.
   revenue nets lose against perfect foresight; the largest losses fall on days with
   negative prices or evening peaks above 250 EUR/MWh.
 
+**Results (2026-09-27, pod replay 12:25–15:44 UTC, ~$3.2; `runs/replay-2526/`: morning and
+evening nets logs, 52 weekly bundles, `summary.json`, `battery_year.json` from
+`_scratch/ef_compare/year_battery.py`). 353 scored days 2025-10-02..2026-09-24 (08-12..17
+skipped for missing ENS features, 10-01 lacks a naive day).**
+
+Forecast scores over the year: morning hourly pinball 4.87, MAE 13.27, cov80 78.9 %;
+evening 5.05, 13.69, 76.7 %. The evening edition costs 3.7 % pinball (DM 3.3), unlike the
+summer-only P53 test: the cost shows up in winter.
+
+| battery, share of perfect-foresight revenue | perfect EUR/day/MW | evening nets | morning nets | naive |
+|---|---|---|---|---|
+| 1 cycle, 2 MWh (primary) | 236.7 | **92.2 %** | 92.3 % | 82.0 % |
+| 2 cycles, 2 MWh | 284.2 | 91.6 % | 91.6 % | 82.5 % |
+| 1 cycle, 1 MWh | 127.0 | 89.7 % | 89.9 % | 80.0 % |
+| 1 cycle, 4 MWh | 412.6 | 94.4 % | 94.6 % | 85.0 % |
+
+By month (primary, evening): Oct 77.7 %, Nov 85.2, Dec 80.9, Jan 82.1, Feb 85.6, Mar 95.3,
+Apr 94.9, May 96.6, Jun 93.0, Jul 96.9, Aug 96.9, Sep 94.7. Naive falls to 57–64 % in
+Nov–Feb, so the forecast's gain over naive is largest in winter.
+- **P60 holds.** Evening 92.2 % of perfect; evening − naive +24.3 EUR/day/MW (≈ 8.9 kEUR/MW
+  a year), DM 10.6; morning − evening revenue 0.03 % of perfect (DM 0.2): the pinball
+  cost of the evening edition does not reach the battery. Nov–Feb 83.5 % vs May–Aug
+  95.7 %, a 12-point gap.
+- **P61 fails narrowly.** The worst 10 % of days (36) carry 39.5 % of the lost revenue
+  (6,491 EUR over the year). 67 % of them have a negative price or a peak > 250 EUR/MWh,
+  against 40 % of all days.
+- Sanity: perfect ≥ every schedule on every day (0 violations); its settled revenue
+  equals the LP objective.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
