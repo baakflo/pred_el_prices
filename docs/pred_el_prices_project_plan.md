@@ -588,6 +588,29 @@ revenue, and the gain of each forecast over naive (the value of the forecast its
   70–85 %, fixed below naive. Nets beat naive by ≥ 10 EUR/day per MW, DM on daily revenue > 2.
 - A second configuration, 2 cycles/day, reported without a prediction.
 
+**Results (2026-09-27, `_scratch/ef_compare/battery_value.py`, `runs/ef-compare/battery.json`;
+39 days nets/EF, 35 with LEAR; EF used its own 15-min forecast rows):**
+
+| EUR/day per MW | 1 cycle | share | 2 cycles | share |
+|---|---|---|---|---|
+| perfect foresight | 339.4 | 100 % | 411.4 | 100 % |
+| nets | 321.7 | 94.8 % | 394.5 | 95.9 % |
+| LEAR (35 days; nets 95.4 % there) | 285.5 | 89.6 % | 342.5 | 89.0 % |
+| naive (D−1 actuals) | 286.9 | 84.5 % | 356.8 | 86.7 % |
+| EF | 219.0 | 64.5 % | 251.9 | 61.2 % |
+| fixed times | 99.5 | 29.3 % | 99.5 | 24.2 % |
+
+DM on daily revenue (1 cycle): nets − naive 3.6, nets − LEAR 4.9, nets − EF 5.6,
+LEAR − naive 1.3 (not significant). Sanity: perfect ≥ every schedule on every day; its
+settled revenue equals the LP objective.
+- **P59 holds** on all legs: nets 94.8 %, LEAR 5.8 points below nets, EF < 80 %, naive
+  84.5 % (at the band's top edge), fixed < naive, nets − naive +34.8 EUR/day/MW (DM 3.6).
+- Value of the forecast: nets add 34.8 EUR/day/MW over naive (≈ 12.7 kEUR/MW a year);
+  perfect knowledge would add only 17.7 more. LEAR's gain over naive (+7.4) is not
+  significant; EF loses money against naive.
+- The fixed baseline is weaker than intended: with SOC starting at 50 % its 2-hour
+  windows round-trip only ~1 MWh. It is no fair "no forecast" benchmark; naive is.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
