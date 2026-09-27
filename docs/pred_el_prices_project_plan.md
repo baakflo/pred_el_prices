@@ -524,10 +524,30 @@ compared series exist.
 - **P57.** energyforecast's own error grows with lead: its MAE for D+2 is at least 1.2×
   its D+1 MAE, and D+6 at least 1.5×. (Descriptive; it sizes the horizon extension below.)
 
+**Results (2026-09-27, `_scratch/ef_compare/ef_compare.py`, `runs/ef-compare/summary.json`):**
+EF prices in the API are EUR/kWh (×1000, checked against the settled `market` rows in the
+same payloads). 39 matched days (38 replay, 1 live: 09-27); nets absent 08-14/15/17 (replay
+ENS gaps) and 09-25/26 (bundle first trained 09-25 13:32).
+
+| | MAE | bias | shape MAE (own daily mean removed) | mean daily corr |
+|---|---|---|---|---|
+| nets | 17.70 | −4.3 | 15.62 | 0.966 |
+| energyforecast | 67.76 | −63.4 (97 % of days negative) | 34.51 | 0.748 |
+| LEAR (35-day subset) | 27.66 | −7.4 | 21.36 | 0.935 |
+
+- **P56 holds.** Lead 50.1 EUR/MWh, DM (EF − nets) 11.6; nets better on 95 % of days. Most
+  of the lead is EF's level bias; on shape alone the lead is 18.9, DM 8.8 (LEAR − nets on
+  shape: 6.6, DM 5.4). DM is lag-0, not HAC.
+- **P57 not testable.** The archived EF responses cover D+1 and D+2 only (plus one hour),
+  not a week. D+2 MAE is 0.97× D+1. EF is no benchmark beyond D+2.
+- Caveat for any public claim: quote the shape comparison next to the MAE, since EF's
+  offset may be a property of its free API rather than of its model.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
-1. **Extend the forecast horizon** beyond D+1 (energyforecast publishes about a week).
+1. **Extend the forecast horizon** beyond D+1 (energyforecast's API covers D+1 and D+2
+   only, see P57; the benchmark beyond that is perfect foresight and battery revenue).
    Weather inputs exist to about +6 days (ENS), load and RES forecasts do not, so the
    longer leads run on surrogates only.
 2. **Measure what the extra days are worth to a battery, not in MAE.** A battery earns by

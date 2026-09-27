@@ -9,8 +9,8 @@ public site can show this benchmark alongside our own pre-auction forecast.
 
 The raw JSON responses are stored verbatim plus fetch metadata: the API is
 third-party and its schema may drift, so parsing is deferred to read time.
-With fixed_cost_cent=0 and vat=0 the prices are raw market prices in ct/kWh
-(x10 = EUR/MWh).
+With fixed_cost_cent=0 and vat=0 the prices are raw market prices in EUR/kWh
+(x1000 = EUR/MWh; checked 2026-09-27 against the settled `market` rows).
 
 Two snapshots per day make the benchmark honest: the early one (~06:00 UTC)
 may predate their morning weather refresh, so a second `_late` snapshot is
