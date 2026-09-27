@@ -543,6 +543,16 @@ ENS gaps) and 09-25/26 (bundle first trained 09-25 13:32).
 - Caveat for any public claim: quote the shape comparison next to the MAE, since EF's
   offset may be a property of its free API rather than of its model.
 
+### Registered experiment (2026-09-27): ordering within the day
+
+What matters for buy/sell timing is the order of hours, not the level. Same 39 matched
+days and three models. Per day: Spearman rank correlation of forecast vs actual hourly
+prices; overlap of the k cheapest and k dearest hours (k = 2, 4, 6); spread capture =
+(mean actual price of the k hours the forecast ranks dearest − mean actual of the k it
+ranks cheapest) / the same with perfect ordering.
+- **P58.** Nets: mean daily Spearman ≥ 0.90 and k=4 spread capture ≥ 85 %. Ordering
+  follows the shape results: nets > LEAR > EF on both, and EF's capture stays below 75 %.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
