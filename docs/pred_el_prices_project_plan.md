@@ -553,6 +553,24 @@ ranks cheapest) / the same with perfect ordering.
 - **P58.** Nets: mean daily Spearman ≥ 0.90 and k=4 spread capture ≥ 85 %. Ordering
   follows the shape results: nets > LEAR > EF on both, and EF's capture stays below 75 %.
 
+**Results (2026-09-27, `runs/ef-compare/summary.json` key `ordering`):**
+
+| | mean Spearman | k=4 cheapest / dearest hit | spread capture k=2 / 4 / 6 |
+|---|---|---|---|
+| nets (39 days) | 0.968 | 93 % / 85 % | 98.6 / 98.4 / 98.9 % |
+| LEAR (35 days) | 0.937 | – | – / 97.1 / – % |
+| EF (39 days) | 0.750 | 62 % / 56 % | 77.7 / 78.3 / 77.6 % |
+
+Mean perfect k=4 spread 167.8 EUR/MWh. DM on daily k=4 captured spread: nets − EF 6.1
+(+33.7 EUR/MWh), nets − LEAR 2.6 (+2.7). Nets at 15 min: Spearman 0.968, capture 97.0 %
+(8 quarters) and 98.2 % (16).
+- **P58 fails on one leg.** Nets clear both bars and nets > LEAR > EF holds on both
+  metrics, but EF captures 78–80 %, above the 75 % ceiling.
+- Reading: ordering is the easy part. Even LEAR captures 97 %, so the forecast's value to
+  a battery sits in the last few percent and in the days with unusual shapes. This spread
+  ignores the time order of buy and sell and cycle limits; the battery dispatch test on
+  the roadmap is the proper measure.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
