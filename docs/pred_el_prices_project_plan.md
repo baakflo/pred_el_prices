@@ -678,6 +678,42 @@ replay (evening edition, 1 cycle / 2 MWh, 353 days):
   Caveat: the auction weighs block surplus against its limit prices; treating it as
   "best candidate ex post" is the price-taker idealisation.
 
+**Results (2026-09-27, `_scratch/ef_compare/distribution_value.py`,
+`runs/replay-2526/distribution_value.json`, 354 days, Ledoit-Wolf correlation):**
+
+| schedule | EUR/day/MW | share of perfect | gain over A |
+|---|---|---|---|
+| A: q50 | 218.7 | 92.2 % | – |
+| B: mean | 219.3 | 92.4 % | +0.6 |
+| C, K = 4 | 220.5 | 92.9 % | +1.8 |
+| C, K = 8 | 222.1 | 93.6 % | +3.4 |
+| C, K = 24 | 224.8 | 94.7 % | +6.1 (DM 9.7) |
+| random candidate of 24 | 199.3 | 84.0 % | −19.4 |
+
+Nov–Feb 83.5 → 88.7 % (+5.2 points), May–Aug 95.7 → 97.2 % (+1.5); Oct +7.2 points.
+- **P62 fails on magnitude.** B ≈ A (+0.2 points) and the gain sits in winter, as
+  predicted; C24 reaches 94.7 % (+2.6 points, not ≥ 95 % / +3), and K = 4 takes 30 % of
+  C24's gain, not half. The random-pick control shows the gain comes from selection.
+- Scenario calibration is off: the actual daily spread lies inside the scenarios' 5–95 %
+  spread range on 68.6 % of days; on 25 % it is below the 5th percentile. The copula
+  draws are too jagged on calm days (too little quarter-to-quarter dependence), so a
+  smoother scenario generator should raise C further.
+- Worth ≈ 2.2 kEUR/MW a year on top of the median schedule, subject to the idealisation.
+
+**P63 results (2026-09-27, `_scratch/ef_compare/loss_anatomy.py`,
+`runs/replay-2526/loss_anatomy.json`; total loss 6,491 EUR, 18.4 EUR/day):**
+- By side (exact split at actual prices): discharge 82 %, charge 18 %.
+- By day type: peak > 250 EUR/MWh 43.7 EUR/day (44 days), negative prices 13.6, neither
+  15.3. 12 of the 15 worst days are peak days where q50 flattens the peak (e.g. 01-08:
+  actual max 300, forecast 139; 09-22: 648 vs 383).
+- By class: weekdays 20.4, weekends 13.5, holidays 19.2 (12 days). By month: Oct 43.3,
+  Nov–Jan 18–21, Mar–Sep mostly 9–24.
+- Correlation with daily loss (Spearman): |spread error| 0.25, MAE 0.34.
+- **P63 fails on two of three legs.** Holidays lose about the average, not 2×; the loss
+  tracks MAE slightly more than the spread error and both weakly. It holds that the
+  discharge side carries the loss.
+- Lever: evening peak height (and its tails), not average accuracy.
+
 ### Registered experiment (2026-09-27): anatomy of the lost revenue
 
 On the year replay (evening, primary battery): where do the 6,491 EUR lost against
