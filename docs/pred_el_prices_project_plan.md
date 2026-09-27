@@ -657,6 +657,39 @@ Nov–Feb, so the forecast's gain over naive is largest in winter.
 - Sanity: perfect ≥ every schedule on every day (0 violations); its settled revenue
   equals the LP objective.
 
+### Registered experiment (2026-09-27): does the distribution earn money?
+
+Everything above schedules the battery on the median. With linear revenue, the
+risk-neutral schedule on a set of independent scenarios equals the schedule on the mean
+price, so the distribution can only add money through (a) mean vs median (skew, spikes)
+and (b) recourse. In the day-ahead auction, recourse exists as an exclusive group of
+block orders: the operator submits up to 24 candidate schedules and the auction accepts
+at most one, the one with the highest surplus at the clearing prices. For a price-taking
+1 MW battery that is the most profitable candidate at the actual prices. Test on the year
+replay (evening edition, 1 cycle / 2 MWh, 353 days):
+- A: LP on q50 (baseline, 92.2 %). B: LP on the mean of the quantile distribution.
+- C: exclusive group of K ∈ {4, 8, 24} schedules, each the LP on one joint price scenario
+  drawn from the day's quantiles with a Gaussian copula whose quarter-to-quarter
+  correlation is estimated from the PIT values of the previous 90 days (no future data);
+  scenario 1 is always q50, so C ≥ A by construction. Settled as the best candidate at
+  actual prices.
+- **P62.** B is within ±1 point of A. C with K = 24 reaches ≥ 95 % of perfect (+3 points
+  over A), with most of the gain in Nov–Feb; K = 4 already takes half of that gain.
+  Caveat: the auction weighs block surplus against its limit prices; treating it as
+  "best candidate ex post" is the price-taker idealisation.
+
+### Registered experiment (2026-09-27): anatomy of the lost revenue
+
+On the year replay (evening, primary battery): where do the 6,491 EUR lost against
+perfect foresight come from? Break the daily loss down by month, weekday / weekend /
+German public holiday, day type (negative prices; peak > 250; neither), and by whether
+the forecast misplaced the charge window, the discharge window, or both (quarters of the
+nets schedule vs the perfect one). Relate the daily loss to the forecast's error on the
+daily spread (max − min of the day).
+- **P63.** Holidays and bridge days lose ≥ 2× the per-day average; misplaced discharge
+  windows (evening peak timing) carry more loss than misplaced charge windows; the daily
+  loss correlates more with the error on the daily spread (ρ ≥ 0.5) than with the day's MAE.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
