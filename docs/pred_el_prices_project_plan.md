@@ -726,6 +726,26 @@ daily spread (max − min of the day).
   windows (evening peak timing) carry more loss than misplaced charge windows; the daily
   loss correlates more with the error on the daily spread (ρ ≥ 0.5) than with the day's MAE.
 
+### Registered experiment (2026-09-27): choosing the 24 schedules on purpose
+
+P62 drew 24 random scenarios and scheduled each. Two fixes, same year replay, evening
+edition, primary battery:
+1. **Scenarios.** Gaussian copula (P62) vs empirical copula (Schaake shuffle): scenario i
+   of day D is the day's quantile function evaluated at the PIT trajectory of past day i
+   (the ≤ 90 days with h ≤ D−2), so each scenario inherits a real day's shape.
+2. **Selection.** Pool = the LP schedules of all scenarios plus q50. Pick K schedules that
+   maximise the mean over scenarios of the best pooled schedule's revenue (a p-median /
+   facility-location problem; greedy with swap refinement, checked against the exact MILP
+   with HiGHS on 20 days). Settled as before: best selected schedule at actual prices.
+3. **Risk (CVaR) variant, reported separately.** One schedule maximising expected revenue
+   − λ·CVaR(5 %) over the day's scenarios (Rockafellar–Uryasev LP), λ ∈ {0.5, 1, 2};
+   report mean revenue and the mean of the worst 5 % of days vs A.
+- **P64.** Empirical-copula scenarios cover the actual daily spread in their 5–95 % range
+  on ≥ 80 % of days (Gaussian: 68.6 %). Empirical + greedy selection with K = 24 reaches
+  ≥ 95.5 % of perfect (Gaussian random draws: 94.7 %), and K = 4 takes ≥ half of that
+  gain. Greedy is within 1 % of the MILP optimum. CVaR with λ = 1 raises the worst-5 %-days
+  mean by ≥ 10 % for ≤ 1 point of mean share.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
