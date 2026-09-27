@@ -571,6 +571,23 @@ Mean perfect k=4 spread 167.8 EUR/MWh. DM on daily k=4 captured spread: nets −
   ignores the time order of buy and sell and cycle limits; the battery dispatch test on
   the roadmap is the proper measure.
 
+### Registered experiment (2026-09-27): battery revenue from pre-auction forecasts
+
+The spread capture above ignores timing, efficiency and cycle limits. Here a battery is
+scheduled before the gate on each forecast and settled at the actual day-ahead prices.
+Battery: 1 MW / 2 MWh, round-trip efficiency 88 % (split evenly), state of charge 50 % at
+the start and end of each delivery day, at most one full cycle per day (2 MWh discharged),
+15-minute resolution (the auction's; hourly forecasts repeated per quarter where a model
+has no quarters). One LP per day and schedule (scipy HiGHS). Schedules:
+perfect foresight (the ceiling); nets q50 (15-min); LEAR; EF; naive = the day before's
+actual prices (known at the gate); fixed = charge 11:00–15:00, discharge 18:00–22:00
+local. Same matched days as above. Report EUR/day per MW, share of the perfect-foresight
+revenue, and the gain of each forecast over naive (the value of the forecast itself).
+- **P59.** Nets reach ≥ 90 % of perfect-foresight revenue, LEAR 3–8 points lower (larger
+  than its 1.3-point gap in spread capture, because timing now matters), EF < 80 %, naive
+  70–85 %, fixed below naive. Nets beat naive by ≥ 10 EUR/day per MW, DM on daily revenue > 2.
+- A second configuration, 2 cycles/day, reported without a prediction.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
