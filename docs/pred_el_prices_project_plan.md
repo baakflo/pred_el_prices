@@ -798,6 +798,34 @@ long-tier backtests on the same month (TSO RES input, the same post-gate convent
    Decision rule: if P66 fails (t0-B ties or beats the nets), t0 becomes a production
    candidate (alone or in the Vincentized blend) before any further net tuning.
 
+**Results (2026-09-28).** P65 (`_scratch/t0/p65_compare_forecasts.py`): Energy-Charts and
+our ENTSO-E cache agree to 0.66 % (solar), 0.42 % (onshore), 0.00 % (offshore), 0.95 %
+(load) of the mean, correlation 1.0000, Aug 2026 alike — same vintage. **P65 holds.**
+Head-to-head (`_scratch/t0/{build_inputs,run_t0,score}.py`, `runs/t0-compare/scores.json`;
+CPU pod, no GPU in stock, 32 vCPU, t0 inference ~12 min for 3 arms × 389 days, ≈ $0.40).
+Year 2025-10-01..2026-09-24, 354 common UTC days, hourly:
+
+| | MAE | pinball (21 levels) | 80 % coverage | battery, hourly schedule |
+|---|---|---|---|---|
+| morning nets | 13.27 | 4.63 | 78.9 % | 87.1 % (15-min schedule: 92.2 %) |
+| t0 A, prices only | 20.73 | 7.29 | 76.8 % | 84.1 % |
+| **t0 B, gate-safe** | **12.49** | **4.41** | 74.9 % | 86.4 % |
+| t0 C, TSO RES for D | 11.75 | 4.14 | 78.2 % | 87.2 % |
+
+DM (lag-0), B − nets: pinball −1.7, MAE −2.4 (t0 better); C − nets pinball −3.5.
+Sept 2025: A 21.9, B 12.7, C 12.2 (notebook DE-LU 11.3; our long-tier nets 14.6–14.9).
+- **P66 fails.** Zero-shot t0 on gate-safe inputs beats the nets by 5.9 % MAE and 4.8 %
+  pinball (DM −1.7 on pinball, not significant; −2.4 on MAE). Its range is narrower
+  (coverage 74.9 %, uncalibrated).
+- **P67 half.** C replicates the notebook (12.2 within 11.3 ± 1.5); but C − B is only 5.9 %
+  of B's MAE (< 10 %): our own RES forecast costs t0 little.
+- **P68 holds narrowly.** Hourly schedules: nets 87.1 % vs t0-B 86.4 %. The nets' 15-min
+  shape is worth far more (92.2 %) than the gap between the two hourly models.
+- **P69 holds.** A is 56 % worse than the nets: the covariates carry t0.
+Decision rule triggers: t0 becomes a production candidate. Next, cheap and local: the
+Vincentized blend nets + t0-B, and PIT recalibration of t0-B (its coverage), both on the
+saved outputs; then the 15-min shape on top of the blend.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
