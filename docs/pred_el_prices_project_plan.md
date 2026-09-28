@@ -826,6 +826,34 @@ Decision rule triggers: t0 becomes a production candidate. Next, cheap and local
 Vincentized blend nets + t0-B, and PIT recalibration of t0-B (its coverage), both on the
 saved outputs; then the 15-min shape on top of the blend.
 
+**Contamination check (paper, arXiv 2609.24559, §4.2/§5.6.1):** pretraining = GIFT-Eval
+pretrain (rebalanced; energy series incl. AEMO demand and GEFCom load, no price source
+named) + four synthetic families, two built for covariate→target dependencies; "every
+real series of the corpus ends before 2022". Our test year is out of their corpus as far
+as the paper states. Independent ERCOT study there: t0-beta MAE 14.5, TimesFM-3 13.8,
+Chronos-2 13.9, t0 80 % coverage 74–75 % ("miss extreme spikes").
+
+### Registered experiment (2026-09-28): blend, calibration, 15-min shape; TimesFM and Chronos-2
+
+Same year, same 354 days, same scoring (`_scratch/t0/score.py`), all on saved outputs
+except the two new models (same inputs and arms as t0: A prices only, B gate-safe).
+1. **Blend.** Vincentized (quantile-average) nets + t0-B at t0's 21 levels, equal weights.
+2. **Recalibration.** t0-B through the nets' rolling PIT recalibration (models/recalibrate,
+   same window, only days ≤ D−2 in the PIT history), and the blend likewise.
+3. **15-min shape.** The production qh_shape step on top of the best hourly candidate,
+   battery on the 15-min schedule against the nets' 92.2 %.
+4. **TimesFM and Chronos-2**, zero-shot, arms A and B (covariates through each model's own
+   interface), CPU pod.
+- **P70.** The blend beats both parents in pinball (DM > 2 vs the better parent, t0-B).
+- **P71.** Recalibrated t0-B has 80 % coverage within 77–83 % and pinball no worse than
+  raw t0-B.
+- **P72.** Best hourly candidate + 15-min shape earns ≥ 92.2 % of perfect (the nets') on the
+  15-min battery.
+- **P73.** Chronos-2 B and TimesFM B land within ± 5 % of t0-B in MAE (the ERCOT ordering
+  does not carry over to a clear winner).
+Decision: the best of {nets, t0-B, blend, other FM} after calibration + shape goes into
+the live shadow log (not published) before any production switch.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
