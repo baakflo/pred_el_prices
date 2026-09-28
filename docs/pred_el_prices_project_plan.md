@@ -767,6 +767,37 @@ Spread coverage (5–95 %): empirical 76.6 %, Gaussian 67.5 % (below-p5 18.5 % v
 - Practical reading: 4 well-chosen schedules from empirical scenarios (94.6 %) already beat
   24 random Gaussian ones (94.7 % in P62 with a different draw) almost equally; 8 reach 95 %.
 
+### Registered experiment (2026-09-28): the t0 foundation model against the nets
+
+The Forecasting Company's t0-beta (256M-parameter patch transformer, open weights,
+zero-shot, 21 quantiles; their notebook `tfc-t0/notebooks/03_electricity_day_ahead_prices`)
+reports DE-LU September 2025 MAE 11.3 EUR/MWh with residual load (TSO load − TSO wind/solar
+day-ahead forecasts) + holidays, 17.3 with load + weather, 21.0 on prices alone. Our
+long-tier backtests on the same month (TSO RES input, the same post-gate convention): nets
+14.6–14.9, LEAR-GBM 13.4, LEAR 15.6. So zero-shot t0 beats the nets by ~3 EUR/MWh on equal
+(leaky) information. Two questions before anything else is tuned:
+1. **Inputs.** Energy-Charts' `public_power_forecast` day-ahead wind/solar may be a later
+   vintage than the ENTSO-E TSO forecast in our cache. Compare DE solar + wind (onshore +
+   offshore) for Sept 2025, hourly. **P65:** the two series agree to within 2 % of mean
+   generation (MAE between them), i.e. the same vintage; t0's edge is not an input artefact.
+2. **Head-to-head on gate-safe inputs** (GPU pod), 2025-10-01..2026-09-24 (the saved year
+   replay), plus Sept 2025 as a replication. Context = hourly DE-LU prices up to the last
+   hour cleared at the gate (local midnight of D), forecast 26 h so that the UTC day D is
+   covered; 15-min prices averaged to hours. Arms: (A) prices only; (B) + residual load and
+   holidays, residual load = TSO load (gate-available, UTC 22–23 from 24 h earlier) − **own
+   RES forecast** for D (`own_res_parts`, 00Z ENS), TSO RES for past days (all published
+   before the gate); (C) as B but TSO RES for D (the post-gate convention, their setup).
+   Scored on UTC days against the morning nets (`runs/replay-2526/morning`): hourly MAE,
+   pinball on t0's 21 levels, DM on daily pinball, battery share of perfect (P60 setup).
+   - **P66.** Honest t0 (B) loses to the morning nets on the year: MAE ≥ 5 % higher and DM
+     (daily pinball) > 2 in favour of the nets.
+   - **P67.** C reproduces the notebook on Sept 2025 (DE-LU MAE 11.3 ± 1.5); over the year
+     C − B (the value of the post-gate RES forecast to t0) is ≥ 10 % of B's MAE.
+   - **P68.** Battery (1 MW / 2 MWh, P60): nets' share of perfect ≥ t0-B's.
+   - **P69.** A (prices only) is ≥ 25 % worse in MAE than the nets.
+   Decision rule: if P66 fails (t0-B ties or beats the nets), t0 becomes a production
+   candidate (alone or in the Vincentized blend) before any further net tuning.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
