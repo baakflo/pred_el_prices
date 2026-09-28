@@ -854,6 +854,35 @@ except the two new models (same inputs and arms as t0: A prices only, B gate-saf
 Decision: the best of {nets, t0-B, blend, other FM} after calibration + shape goes into
 the live shadow log (not published) before any production switch.
 
+**Results (2026-09-28).** `_scratch/t0/stage2_analysis.py` → `runs/t0-compare/stage2.json`;
+`_scratch/fm/run_fm.py` (8-vCPU CPU pod, chronos-forecasting 2.3.2 `amazon/chronos-2`,
+timesfm 3.0.2 `google/timesfm-3.0-pytorch`, non-commercial weights; native covariate
+interfaces) → `runs/fm-compare/scores.json`. Same 354 days:
+
+| | MAE | pinball21 | cov80 | battery hourly | battery 15-min |
+|---|---|---|---|---|---|
+| nets | 13.27 | 4.628 | 78.9 % | 87.1 % | 92.19 % |
+| t0-B raw / recal | 12.49 / 12.43 | 4.408 / 4.373 | 74.9 / 76.0 % | 86.4 % | – |
+| Chronos-2 A / B | 21.34 / 13.46 | 7.514 / 4.739 | 75.9 / 77.6 % | 83.7 / 87.2 % | – |
+| TimesFM 3.0 A / B | 21.27 / 13.32 | 7.540 / 4.693 | 78.7 / 74.9 % | 84.2 / 86.3 % | – |
+| blend raw (nets + t0-B) | 11.91 | 4.139 | 81.7 % | 87.4 % | – |
+| **blend (nets final + t0-B recal)** | **11.88** | **4.128** | 81.9 % | 87.5 % | **92.58 %** |
+
+DM (lag-0, pinball): blend − nets −7.5, blend − t0-B −4.2; recal t0-B − raw −2.6;
+Chronos-2 B − nets +0.9, TimesFM B − nets +0.5 (ties). Battery, shaped blend − nets:
++0.9 EUR/day, DM +1.7 (not significant).
+- **P70 holds.** The blend beats both parents (DM −4.2 vs t0-B, −7.5 vs the nets): 10.8 %
+  lower pinball than the nets, 10.5 % lower MAE.
+- **P71 fails** on coverage (74.9 → 76.0 %, band 77–83 %); pinball improves (DM −2.6).
+  Suspected: the Sept-2025 warm start is over-covered (82.8 %), the PIT history adapts slowly.
+- **P72 holds** narrowly: 92.58 % vs 92.19 %.
+- **P73 fails.** Chronos-2 B (+7.7 % MAE vs t0-B) and TimesFM B (+6.6 %) sit outside ± 5 %;
+  both tie the nets. t0 is the clear best foundation model here; ERCOT's ordering does not
+  carry over.
+Decision: the shaped blend (nets final + recalibrated t0-B, equal weights) is the
+production candidate; t0-B enters the live shadow log first (branch `t0-shadow`), the
+blend is computed from both logs until the forward test has ≥ 4 weeks.
+
 ## Roadmap addition (2026-09-27): longer horizon and battery value of lookahead
 
 Next after the website. User's agenda, pinned here:
