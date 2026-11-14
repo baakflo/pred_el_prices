@@ -55,7 +55,8 @@ def fetch(token: str, kind: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.D
 def archive_snapshot(archive_dir: Path, token: str, now: datetime | None = None) -> Path | None:
     """Snapshot tomorrow's (Europe/Berlin) forecast; None if done or not yet complete."""
     now = now or datetime.now(UTC)
-    delivery = (pd.Timestamp(now).tz_convert("Europe/Berlin") + pd.Timedelta(days=1)).normalize()
+    # DateOffset, not Timedelta: calendar days, so DST days are 23/25 h long.
+    delivery = pd.Timestamp(now).tz_convert("Europe/Berlin").normalize() + pd.DateOffset(days=1)
     dest = (
         archive_dir
         / f"netztransparenz-vermarktung/{delivery:%Y}/netztransparenz-vermarktung_{delivery:%Y%m%d}.parquet"
@@ -64,7 +65,7 @@ def archive_snapshot(archive_dir: Path, token: str, now: datetime | None = None)
         return None
 
     start = delivery.tz_convert("UTC")
-    end = (delivery + pd.Timedelta(days=1)).tz_convert("UTC")
+    end = (delivery + pd.DateOffset(days=1)).tz_convert("UTC")
     expected = pd.date_range(start, end, freq="15min", inclusive="left")
     parts = []
     for kind in KINDS:
