@@ -105,6 +105,65 @@ Train naive-features model vs structured model (explicit residual load + fuel/ca
 5. Pipeline runs end-to-end unattended for the daily forecast.
 ---
 
+## Parked for the refactor
+
+### t0 zero-shot as surrogate model (backtest 2026-11-14, parked 2026-11-16)
+
+**Question.** The pipeline predicts some inputs itself because they are not available
+pre-gate. These are own RES (`daily_forecast.own_res_parts`, never available pre-gate),
+the DE load surrogate (`load_surrogate_forecast`) and the neighbour-load surrogate
+(`nets.neighbour_load_surrogate`); the last two drive the evening edition and cover outages.
+All are per-run HGB models. Can vanilla t0-beta (zero-shot, the same pin as `t0_shadow`)
+do better?
+
+**Setup.** Delivery UTC days 2025-09-25..2026-09-24, every 2nd day (183 days). The nl caches
+were used, with ENS features extended to 2026-09-25. Context is 8192 h strictly before
+Berlin midnight of D, horizon 26 h, CPU.
+
+Arms:
+- **A:** production HGB, called directly and retrained per day (710 days of out-of-sample preds).
+- **B:** t0 on the target alone.
+- **C:** t0 + ENS covariates: t2m/ssrd + holiday for load, ws100 regions for wind, ssrd regions
+  for solar.
+- **D:** t0 with arm A as a future covariate.
+
+Harness, per-day and hourly predictions and `scores.md` (monthly tables, context test,
+control, runtime): `_scratch/t0surr/` (gitignored).
+
+**Results** (MAE in MW; DM p vs A, Newey-West on daily mean |e|):
+
+| target | A (HGB) | B | C | D | best A+t0 average |
+|---|---|---|---|---|---|
+| DE load | 1295 | 1301 | **1061** (4e-5) | 1133 | A+C 1053 |
+| neighbour load | 2209 | 2086 | 1936 | **1874** (0.002) | A+C 1805 |
+| wind onshore | **1566** | 4225 | 1861 | 1894 | no gain |
+| wind offshore | 462 | 1062 | 520 | 486 | A+D 439 (p 0.054) |
+| solar | 904 | 1697 | 1000 | 925 | A+D 805 (p 0.03) |
+| RES total | 2152 | 5039 | 2646 | 2339 | A+D 2035 (p 0.007) |
+
+Further findings:
+- **Load.** t0 + weather beats the HGB in 12 of 13 months; the exception is April (Easter).
+  The likely reason is that t0 sees local D-1 of the TSO forecast, while the HGB's only lag
+  is D-7.
+- **Control.** Shuffled horizon covariates make arm C collapse, so the gain is not leakage.
+- **Runtime.** About 0.84 s per covariate row per day at context 8192 on a laptop CPU, i.e.
+  about 4 s/day for load arm C.
+- **Not covered.** October and November 2026, and the 15-minute period.
+
+**Why parked.** The gains are moderate (load −12…−18 %, RES only via averaging) and are not
+yet shown at price level. They are not worth a production change on their own, so they will
+be folded into the planned pipeline refactor.
+
+**For the refactor:**
+1. Make surrogates pluggable (HGB / t0-C / average) with a common gate-safe interface.
+2. Score surrogates continuously against the 18:00 TSO snapshot (`entsoe-forecasts`
+   archive); today nothing reads it back.
+3. Run a price-level replay before any switch, mainly for the load surrogates (evening
+   edition).
+4. Cheap HGB fixes to try first:
+   - Add a D-1 lag to the load surrogate.
+   - Investigate the solar model's **+500 MW bias** over the whole year.
+
 ## Roadmap (2026-09-24): after the quantile network
 
 State: the best model is the tuned, recalibrated quantile network (`qnn-de-20260923-182551`,
