@@ -19,7 +19,7 @@ $log = Join-Path $repo "data\archive\weather\pull_archive.log"
 
 $stamp = (Get-Date).ToUniversalTime().ToString("s")
 try {
-    $remote = ssh -o ConnectTimeout=15 -p $Port -i $Key "root@$SshHost" find $remoteRoot -type f |
+    $remote = ssh -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -p $Port -i $Key "root@$SshHost" find $remoteRoot -type f |
         Where-Object { $_ -like "*.parquet" }
     $pulled = 0
     foreach ($r in $remote) {
@@ -27,7 +27,7 @@ try {
         $dest = Join-Path $localRoot $rel
         if (-not (Test-Path $dest)) {
             New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
-            scp -q -o ConnectTimeout=15 -P $Port -i $Key "root@${SshHost}:$r" $dest
+            scp -q -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -P $Port -i $Key "root@${SshHost}:$r" $dest
             $pulled++
         }
     }
