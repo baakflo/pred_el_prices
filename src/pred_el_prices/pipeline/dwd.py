@@ -14,7 +14,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-import eccodes
 import numpy as np
 import pandas as pd
 import requests
@@ -89,6 +88,11 @@ _MISSING = -1.0e30
 
 def _decode(raw_grib: bytes) -> np.ndarray:
     """Values of a single-message GRIB file, missing points as NaN."""
+    # Imported here: eccodes needs the native ecCodes library, which only the
+    # archive workflows install - this module is also imported (for its
+    # constants and aggregation helpers) by CI and the forecast pipeline.
+    import eccodes
+
     gid = eccodes.codes_new_from_message(raw_grib)
     try:
         eccodes.codes_set(gid, "missingValue", _MISSING)
