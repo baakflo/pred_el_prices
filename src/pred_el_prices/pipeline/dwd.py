@@ -10,22 +10,33 @@ capacity-weight wind/solar regions later.
 
 from __future__ import annotations
 
-import bz2
-import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import eccodes
 import numpy as np
 import pandas as pd
 import requests
-import xarray as xr
 from tenacity import retry, stop_after_attempt, wait_exponential
 
-BASE_URL = "https://opendata.dwd.de/weather/nwp/icon-eu-eps/grib/00"
+# DWD's "v1" open-data layout (the only one served since 2026-12-04, when the
+# old /weather/nwp/<model>/grib/<HH>/<var>/*.grib2.bz2 tree was removed):
+#   <BASE>/<model>/p/<VAR>/r/<run>/[e/<member>/]s/PT<hhh>H<mm>M.grib2
+# Files are uncompressed GRIB2 on the model's native (unstructured) grid, one
+# message per file - so one file per ensemble member and step.
+BASE_URL = "https://opendata.dwd.de/weather/nwp/v1/m"
 
 # Wind (10 m; no hub-height wind in the EPS products), direct+diffuse solar
 # radiation, and 2 m temperature.
 VARIABLES = ["u_10m", "v_10m", "aswdir_s", "aswdifd_s", "t_2m"]
+
+# Perturbed members 1..40; member i lands in row i-1 (the pre-v1 multi-message
+# files were read in the same order, so the archive's `member` is unchanged).
+MEMBERS = range(1, 41)
+
+# One file per member and step is ~5600 small requests per run instead of 140.
+DOWNLOAD_WORKERS = 8
 
 # Steps +21h..+48h from the 00Z run of D-1 cover the delivery day D fully in
 # UTC and in CET/CEST.
@@ -38,34 +49,54 @@ LAT_MIN, LAT_MAX = 47.0, 56.0
 LON_MIN, LON_MAX = 5.0, 16.0
 
 
-def single_level_url(run_date: date, step: int, var: str) -> str:
-    stamp = f"{run_date:%Y%m%d}00"
+def run_token(run_date: date, run_hour: int = 0) -> str:
+    """Run directory name, e.g. 2026-12-07T00%3A00 (the colon is URL-encoded)."""
+    return f"{run_date:%Y-%m-%d}T{run_hour:02d}%3A00"
+
+
+def lead_token(hours: int, minutes: int = 0) -> str:
+    """File stem for a lead time, e.g. PT021H00M."""
+    return f"PT{hours:03d}H{minutes:02d}M"
+
+
+def single_level_url(run_date: date, step: int, var: str, member: int) -> str:
     return (
-        f"{BASE_URL}/{var}/"
-        f"icon-eu-eps_europe_icosahedral_single-level_{stamp}_{step:03d}_{var}.grib2.bz2"
+        f"{BASE_URL}/icon-eu-eps/p/{var.upper()}/r/{run_token(run_date)}"
+        f"/e/{member:02d}/s/{lead_token(step)}.grib2"
     )
 
 
 def invariant_url(run_date: date, var: str) -> str:
-    stamp = f"{run_date:%Y%m%d}00"
-    return f"{BASE_URL}/{var}/icon-eu-eps_europe_icosahedral_time-invariant_{stamp}_{var}.grib2.bz2"
+    # Grid coordinates are published once per member; they are all identical.
+    return single_level_url(run_date, 0, var, 1)
 
 
 @retry(stop=stop_after_attempt(5), wait=wait_exponential(multiplier=2, max=60), reraise=True)
 def _download(url: str) -> bytes:
     resp = requests.get(url, timeout=180)
     resp.raise_for_status()
-    return bz2.decompress(resp.content)
+    return resp.content
 
 
-def _read_field(raw_grib: bytes, tmp_dir: Path) -> np.ndarray:
-    """Return the single data variable of a GRIB message as a numpy array."""
-    path = tmp_dir / "current.grib2"
-    path.write_bytes(raw_grib)
-    # indexpath="" stops cfgrib littering .idx sidecar files
-    with xr.open_dataset(path, engine="cfgrib", backend_kwargs={"indexpath": ""}) as ds:
-        (name,) = ds.data_vars
-        return ds[name].values
+def _download_many(urls: list[str]) -> list[bytes]:
+    """Download concurrently, results in input order; any failure raises."""
+    with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
+        return list(pool.map(_download, urls))
+
+
+_MISSING = -1.0e30
+
+
+def _decode(raw_grib: bytes) -> np.ndarray:
+    """Values of a single-message GRIB file, missing points as NaN."""
+    gid = eccodes.codes_new_from_message(raw_grib)
+    try:
+        eccodes.codes_set(gid, "missingValue", _MISSING)
+        values = eccodes.codes_get_values(gid)
+    finally:
+        eccodes.codes_release(gid)
+    values[values == _MISSING] = np.nan
+    return values
 
 
 def _as_degrees(coords: np.ndarray) -> np.ndarray:
@@ -126,18 +157,24 @@ def archive_run(run_date: date, archive_dir: Path) -> Path:
 
     run_time = datetime(run_date.year, run_date.month, run_date.day, tzinfo=UTC)
     frames = []
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_dir = Path(tmp)
-        lat = _as_degrees(_read_field(_download(invariant_url(run_date, "clat")), tmp_dir))
-        lon = _as_degrees(_read_field(_download(invariant_url(run_date, "clon")), tmp_dir))
-        for var in VARIABLES:
-            for step in STEPS:
-                fields = _read_field(_download(single_level_url(run_date, step, var)), tmp_dir)
-                df = aggregate_members(lat, lon, fields)
-                df["variable"] = var
-                df["valid_time"] = run_time + timedelta(hours=step)
-                frames.append(df)
-            print(f"{var}: {len(STEPS)} steps done")
+    lat = _as_degrees(_decode(_download(invariant_url(run_date, "clat"))))
+    lon = _as_degrees(_decode(_download(invariant_url(run_date, "clon"))))
+    # Only the Germany box is aggregated; dropping the rest of Europe up front
+    # keeps the per-step member stack small.
+    box = (lat >= LAT_MIN) & (lat < LAT_MAX) & (lon >= LON_MIN) & (lon < LON_MAX)
+    # float32 throughout, as the archive has always stored it (GRIB precision).
+    lat, lon = lat[box].astype(np.float32), lon[box].astype(np.float32)
+    for var in VARIABLES:
+        for step in STEPS:
+            urls = [single_level_url(run_date, step, var, m) for m in MEMBERS]
+            fields = np.stack(
+                [_decode(raw)[box].astype(np.float32) for raw in _download_many(urls)]
+            )
+            df = aggregate_members(lat, lon, fields)
+            df["variable"] = var
+            df["valid_time"] = run_time + timedelta(hours=step)
+            frames.append(df)
+        print(f"{var}: {len(STEPS)} steps done", flush=True)
 
     result = pd.concat(frames, ignore_index=True)
     result["run_time"] = run_time

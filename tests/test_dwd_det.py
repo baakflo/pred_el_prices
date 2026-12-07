@@ -1,5 +1,4 @@
 from datetime import date
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,33 +9,46 @@ from pred_el_prices.pipeline import dwd_det
 def test_single_level_url_icon_d2() -> None:
     url = dwd_det.single_level_url("icon-d2", date(2026, 9, 24), 0, 21, "u_10m")
     assert url == (
-        "https://opendata.dwd.de/weather/nwp/icon-d2/grib/00/u_10m/"
-        "icon-d2_germany_regular-lat-lon_single-level_2026092400_021_2d_u_10m.grib2.bz2"
+        "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/U_10M/r/"
+        "2026-09-24T00%3A00/s/PT021H00M.grib2"
     )
 
 
 def test_single_level_url_icon_eu() -> None:
     url = dwd_det.single_level_url("icon-eu", date(2026, 9, 24), 3, 18, "aswdir_s")
     assert url == (
-        "https://opendata.dwd.de/weather/nwp/icon-eu/grib/03/aswdir_s/"
-        "icon-eu_europe_regular-lat-lon_single-level_2026092403_018_ASWDIR_S.grib2.bz2"
+        "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/ASWDIR_S/r/"
+        "2026-09-24T03%3A00/s/PT018H00M.grib2"
     )
+
+
+def test_single_level_url_quarter_hour() -> None:
+    url = dwd_det.single_level_url("icon-d2", date(2026, 9, 24), 0, 21, "aswdir_s", 45)
+    assert url.endswith("/icon-d2/p/ASWDIR_S/r/2026-09-24T00%3A00/s/PT021H45M.grib2")
 
 
 def test_model_level_url_icon_d2() -> None:
     url = dwd_det.model_level_url("icon-d2", date(2026, 9, 24), 0, 21, "u", 64)
     assert url == (
-        "https://opendata.dwd.de/weather/nwp/icon-d2/grib/00/u/"
-        "icon-d2_germany_regular-lat-lon_model-level_2026092400_021_64_u.grib2.bz2"
+        "https://opendata.dwd.de/weather/nwp/v1/m/icon-d2/p/U/lvt1/150/lv1/64/r/"
+        "2026-09-24T00%3A00/s/PT021H00M.grib2"
     )
 
 
 def test_model_level_url_icon_eu() -> None:
     url = dwd_det.model_level_url("icon-eu", date(2026, 9, 24), 0, 21, "v", 72)
     assert url == (
-        "https://opendata.dwd.de/weather/nwp/icon-eu/grib/00/v/"
-        "icon-eu_europe_regular-lat-lon_model-level_2026092400_021_72_V.grib2.bz2"
+        "https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/V/lvt1/150/lv1/72/r/"
+        "2026-09-24T00%3A00/s/PT021H00M.grib2"
     )
+
+
+def test_quarter_hourly_radiation_only_for_d2_and_not_past_last_hour() -> None:
+    d2, eu = dwd_det.MODELS["icon-d2"], dwd_det.MODELS["icon-eu"]
+    assert dwd_det._lead_minutes(d2, "aswdir_s", 21) == (0, 15, 30, 45)
+    assert dwd_det._lead_minutes(d2, "aswdir_s", 48) == (0,)
+    assert dwd_det._lead_minutes(d2, "t_2m", 21) == (0,)
+    assert dwd_det._lead_minutes(eu, "aswdir_s", 21) == (0,)
 
 
 def test_aggregate_field_cell_means_and_drops_row() -> None:
@@ -71,9 +83,6 @@ def test_archive_run_is_idempotent(tmp_path, monkeypatch) -> None:
         "MODELS",
         {
             "icon-d2": dwd_det.ModelSpec(
-                domain="germany",
-                upper_var=False,
-                single_level_tag="2d",
                 bbox=(47.0, 56.0, 5.0, 16.0),
                 wind_levels={64: 37},
             )
@@ -81,18 +90,14 @@ def test_archive_run_is_idempotent(tmp_path, monkeypatch) -> None:
     )
     calls: list[str] = []
 
-    def fake_download(url: str) -> bytes:
-        calls.append(url)
-        return b""
+    def fake_download_many(urls: list[str]) -> list[bytes]:
+        calls.extend(urls)
+        return [b""] * len(urls)
 
-    def fake_read_grid_field(raw: bytes, tmp_dir: Path):
-        lat = np.array([50.2, 50.8])
-        lon = np.array([10.1, 10.9])
-        values = np.array([1.0, 3.0])
-        return lat, lon, [(None, values)]
-
-    monkeypatch.setattr(dwd_det, "_download", fake_download)
-    monkeypatch.setattr(dwd_det, "_read_grid_field", fake_read_grid_field)
+    grid = (np.array([50.2, 50.8]), np.array([10.1, 10.9]))
+    monkeypatch.setattr(dwd_det, "_read_grid", lambda model, run_date, run_hour: grid)
+    monkeypatch.setattr(dwd_det, "_download_many", fake_download_many)
+    monkeypatch.setattr(dwd_det, "_decode", lambda raw: np.array([1.0, 3.0]))
 
     out = dwd_det.archive_run("icon-d2", date(2026, 9, 24), 0, tmp_path)
     assert out == tmp_path / "icon-d2" / "2026" / "icon-d2_2026092400.parquet"
@@ -116,10 +121,8 @@ def test_archive_run_is_idempotent(tmp_path, monkeypatch) -> None:
     assert len(calls) == n_calls  # second run: already archived, no downloads
 
 
-def test_multi_message_file_keeps_each_quarter_hour(tmp_path, monkeypatch) -> None:
-    # ICON-D2 radiation files carry four 15-min messages per hourly file
-    from datetime import timedelta
-
+def test_quarter_hourly_radiation_keeps_each_quarter_hour(tmp_path, monkeypatch) -> None:
+    # ICON-D2 radiation: one file per 15 minutes
     monkeypatch.setattr(dwd_det, "SINGLE_LEVEL_VARS", ["aswdir_s"])
     monkeypatch.setattr(dwd_det, "STEPS", {("icon-d2", 0): [21]})
     monkeypatch.setattr(
@@ -127,25 +130,17 @@ def test_multi_message_file_keeps_each_quarter_hour(tmp_path, monkeypatch) -> No
         "MODELS",
         {
             "icon-d2": dwd_det.ModelSpec(
-                domain="germany",
-                upper_var=False,
-                single_level_tag="2d",
                 bbox=(47.0, 56.0, 5.0, 16.0),
                 wind_levels={},
+                quarter_hourly_radiation=True,
             )
         },
     )
-    monkeypatch.setattr(dwd_det, "_download", lambda url: b"")
-    leads = [timedelta(hours=21, minutes=m) for m in (0, 15, 30, 45)]
-    monkeypatch.setattr(
-        dwd_det,
-        "_read_grid_field",
-        lambda raw, tmp_dir: (
-            np.array([50.2]),
-            np.array([10.1]),
-            [(lead, np.array([float(i)])) for i, lead in enumerate(leads)],
-        ),
-    )
+    grid = (np.array([50.2]), np.array([10.1]))
+    monkeypatch.setattr(dwd_det, "_read_grid", lambda model, run_date, run_hour: grid)
+    # the URL is the payload; the fake decoder returns the file's minute / 15
+    monkeypatch.setattr(dwd_det, "_download_many", lambda urls: [u.encode() for u in urls])
+    monkeypatch.setattr(dwd_det, "_decode", lambda raw: np.array([int(raw.decode()[-9:-7]) / 15.0]))
 
     df = pd.read_parquet(dwd_det.archive_run("icon-d2", date(2026, 9, 25), 0, tmp_path))
 

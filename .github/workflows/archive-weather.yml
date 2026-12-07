@@ -40,8 +40,10 @@ concurrency:
 jobs:
   archive:
     runs-on: ubuntu-24.04
-    # 60: the first slot of a day also downloads ~1.4 GB of ICON-D2/ICON-EU
-    timeout-minutes: 60
+    # 120: the first slot of a day downloads ~2.6 GB of ICON-EU-EPS (5600
+    # per-member files since DWD's v1 layout, 2026-12-04) plus ~1.5 GB of
+    # ICON-D2/ICON-EU. Later slots exit fast once the day's files exist.
+    timeout-minutes: 120
     env:
       SLOT: ${{ inputs.slot }}
     steps:

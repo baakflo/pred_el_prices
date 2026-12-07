@@ -22,35 +22,40 @@ Radiation (aswdir_s, aswdifd_s) is stored as published: ICON's value at step t
 is the mean flux since run start (W/m2), not an instantaneous one. Hourly flux
 for hour (t-1, t] is t * value(t) - (t-1) * value(t-1); the 03Z ICON-EU steps
 past +30 h are 6-hourly, so use their actual spacing there. ICON-D2's
-radiation files each hold four 15-minute messages (+0/15/30/45 min past the
-file's hour); every one is archived with its own valid_time.
+radiation is published every 15 minutes (+0/15/30/45 min past each hour, one
+file each); every one is archived with its own valid_time.
 
-Both models publish regular-lat-lon grib2 files directly (unlike the EPS
-icosahedral grid), so lat/lon come from each file's own coordinates - no
-separate invariant coordinate file is needed.
+Since DWD's 2026-12-04 switch to the "v1" open-data layout (see dwd.py) both
+models are served on their native unstructured grid only - the
+regular-lat-lon files are gone - so lat/lon come from each run's CLAT/CLON
+files, as for the EPS. Cell means from 2026-12-07 on are therefore averages
+over native grid points rather than over DWD's lat-lon interpolation; the
+difference at 1-degree cells is small but not zero.
 """
 
 from __future__ import annotations
 
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 
 from pred_el_prices.pipeline.dwd import (
+    BASE_URL,
     LAT_MAX,
     LAT_MIN,
     LON_MAX,
     LON_MIN,
+    _as_degrees,
+    _decode,
     _download,
+    _download_many,
     aggregate_cells,
+    lead_token,
+    run_token,
 )
-
-BASE_URL = "https://opendata.dwd.de/weather/nwp"
 
 # Neighbour-country box for ICON-EU - a superset of the Germany box above, so
 # one aggregation pass over it yields both: 1-degree cells share the same
@@ -71,91 +76,72 @@ STEPS = {
 }
 
 
+RADIATION_VARS = {"aswdir_s", "aswdifd_s"}
+
+# Both models end at +48 h; there is no quarter-hour file past the last hour.
+LAST_LEAD_H = 48
+
+
 @dataclass(frozen=True)
 class ModelSpec:
-    domain: str  # DWD's domain word in the filename: "germany" / "europe"
-    upper_var: bool  # ICON-EU spells variables upper-case in filenames
-    single_level_tag: str | None  # ICON-D2 inserts "2d" before the var name
     bbox: tuple[float, float, float, float]  # lat_min, lat_max, lon_min, lon_max
     # Lowest model levels above the 10 m diagnostic level -> approx AGL
     # metres (mean over the domain, from HHL/HSURF; terrain-following, so it
     # varies a little by cell, but not enough to matter for this feature).
     wind_levels: dict[int, int]
+    # ICON-D2 publishes radiation every 15 minutes, ICON-EU hourly.
+    quarter_hourly_radiation: bool = False
 
 
 MODELS = {
     "icon-d2": ModelSpec(
-        domain="germany",
-        upper_var=False,
-        single_level_tag="2d",
         bbox=(LAT_MIN, LAT_MAX, LON_MIN, LON_MAX),
         wind_levels={64: 37, 63: 76},
+        quarter_hourly_radiation=True,
     ),
     "icon-eu": ModelSpec(
-        domain="europe",
-        upper_var=True,
-        single_level_tag=None,
         bbox=(EU_LAT_MIN, EU_LAT_MAX, EU_LON_MIN, EU_LON_MAX),
         wind_levels={73: 41, 72: 93},
     ),
 }
 
 
-def _var_token(spec: ModelSpec, var: str) -> str:
-    return var.upper() if spec.upper_var else var.lower()
-
-
-def single_level_url(model: str, run_date: date, run_hour: int, step: int, var: str) -> str:
-    spec = MODELS[model]
-    stamp = f"{run_date:%Y%m%d}{run_hour:02d}"
-    tag = f"_{spec.single_level_tag}" if spec.single_level_tag else ""
+def single_level_url(
+    model: str, run_date: date, run_hour: int, step: int, var: str, minute: int = 0
+) -> str:
     return (
-        f"{BASE_URL}/{model}/grib/{run_hour:02d}/{var}/"
-        f"{model}_{spec.domain}_regular-lat-lon_single-level_{stamp}_{step:03d}"
-        f"{tag}_{_var_token(spec, var)}.grib2.bz2"
+        f"{BASE_URL}/{model}/p/{var.upper()}/r/{run_token(run_date, run_hour)}"
+        f"/s/{lead_token(step, minute)}.grib2"
     )
 
 
 def model_level_url(
     model: str, run_date: date, run_hour: int, step: int, var: str, level: int
 ) -> str:
-    spec = MODELS[model]
-    stamp = f"{run_date:%Y%m%d}{run_hour:02d}"
+    # lvt1/150 = GRIB2 "generalized vertical height coordinate": model levels
+    # (lvt1/100 next to it holds the pressure-level product).
     return (
-        f"{BASE_URL}/{model}/grib/{run_hour:02d}/{var}/"
-        f"{model}_{spec.domain}_regular-lat-lon_model-level_{stamp}_{step:03d}"
-        f"_{level}_{_var_token(spec, var)}.grib2.bz2"
+        f"{BASE_URL}/{model}/p/{var.upper()}/lvt1/150/lv1/{level}"
+        f"/r/{run_token(run_date, run_hour)}/s/{lead_token(step)}.grib2"
     )
 
 
-def _read_grid_field(
-    raw_grib: bytes, tmp_dir: Path
-) -> tuple[np.ndarray, np.ndarray, list[tuple[timedelta | None, np.ndarray]]]:
-    """Return flattened lat/lon plus one (lead time, values) pair per GRIB message.
-
-    Most files hold a single message (lead time None: use the file's step).
-    ICON-D2 radiation files hold four 15-minute messages (+0/15/30/45 min
-    past the file's hour), each returned with its own lead time.
-    """
-    path = tmp_dir / "current.grib2"
-    path.write_bytes(raw_grib)
-    with xr.open_dataset(path, engine="cfgrib", backend_kwargs={"indexpath": ""}) as ds:
-        (name,) = ds.data_vars
-        da = ds[name]
-        lat2d, lon2d = np.meshgrid(da.latitude.values, da.longitude.values, indexing="ij")
-        if "step" in da.dims:
-            fields = [
-                (pd.Timedelta(s).to_pytimedelta(), da.isel(step=i).values.ravel())
-                for i, s in enumerate(da.step.values)
-            ]
-        else:
-            fields = [(None, da.values.ravel())]
-        return lat2d.ravel(), lon2d.ravel(), fields
+def _lead_minutes(spec: ModelSpec, var: str, step: int) -> tuple[int, ...]:
+    if spec.quarter_hourly_radiation and var in RADIATION_VARS and step < LAST_LEAD_H:
+        return (0, 15, 30, 45)
+    return (0,)
 
 
 def _aggregate_field(lat: np.ndarray, lon: np.ndarray, values: np.ndarray, bbox) -> pd.DataFrame:
     df = aggregate_cells(lat, lon, values[np.newaxis, :], *bbox)
     return df.drop(columns="row")
+
+
+def _read_grid(model: str, run_date: date, run_hour: int) -> tuple[np.ndarray, np.ndarray]:
+    """Cell-centre lat/lon (degrees) of the model's native grid, from the run itself."""
+    lat = _decode(_download(single_level_url(model, run_date, run_hour, 0, "clat")))
+    lon = _decode(_download(single_level_url(model, run_date, run_hour, 0, "clon")))
+    return _as_degrees(lat), _as_degrees(lon)
 
 
 def archive_run(model: str, run_date: date, run_hour: int, archive_dir: Path) -> Path:
@@ -171,34 +157,35 @@ def archive_run(model: str, run_date: date, run_hour: int, archive_dir: Path) ->
     steps = STEPS[(model, run_hour)]
     run_time = datetime(run_date.year, run_date.month, run_date.day, run_hour, tzinfo=UTC)
     frames = []
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_dir = Path(tmp)
-        for var in SINGLE_LEVEL_VARS:
-            for step in steps:
-                url = single_level_url(model, run_date, run_hour, step, var)
-                lat, lon, fields = _read_grid_field(_download(url), tmp_dir)
-                for lead, values in fields:
-                    df = _aggregate_field(lat, lon, values, spec.bbox)
-                    df["variable"] = var
-                    df["level"] = np.nan
-                    df["height_m"] = np.nan
-                    df["valid_time"] = run_time + (lead or timedelta(hours=step))
-                    frames.append(df)
-            print(f"{var}: {len(steps)} steps done", flush=True)
+    lat, lon = _read_grid(model, run_date, run_hour)
+    lat_min, lat_max, lon_min, lon_max = spec.bbox
+    # Drop everything outside the box once, instead of per field.
+    box = (lat >= lat_min) & (lat < lat_max) & (lon >= lon_min) & (lon < lon_max)
+    lat, lon = lat[box], lon[box]
 
-        for level, height_m in spec.wind_levels.items():
-            for var in ("u", "v"):
-                for step in steps:
-                    url = model_level_url(model, run_date, run_hour, step, var, level)
-                    lat, lon, fields = _read_grid_field(_download(url), tmp_dir)
-                    for lead, values in fields:
-                        df = _aggregate_field(lat, lon, values, spec.bbox)
-                        df["variable"] = var
-                        df["level"] = level
-                        df["height_m"] = height_m
-                        df["valid_time"] = run_time + (lead or timedelta(hours=step))
-                        frames.append(df)
-                print(f"{var}@level {level} (~{height_m} m): {len(steps)} steps done", flush=True)
+    def collect(urls: list[str], leads: list[timedelta], var, level, height_m) -> None:
+        for lead, raw in zip(leads, _download_many(urls), strict=True):
+            df = _aggregate_field(lat, lon, _decode(raw)[box], spec.bbox)
+            df["variable"] = var
+            df["level"] = level
+            df["height_m"] = height_m
+            df["valid_time"] = run_time + lead
+            frames.append(df)
+
+    for var in SINGLE_LEVEL_VARS:
+        urls, leads = [], []
+        for step in steps:
+            for minute in _lead_minutes(spec, var, step):
+                urls.append(single_level_url(model, run_date, run_hour, step, var, minute))
+                leads.append(timedelta(hours=step, minutes=minute))
+        collect(urls, leads, var, np.nan, np.nan)
+        print(f"{var}: {len(steps)} steps done", flush=True)
+
+    for level, height_m in spec.wind_levels.items():
+        for var in ("u", "v"):
+            urls = [model_level_url(model, run_date, run_hour, s, var, level) for s in steps]
+            collect(urls, [timedelta(hours=s) for s in steps], var, level, height_m)
+            print(f"{var}@level {level} (~{height_m} m): {len(steps)} steps done", flush=True)
 
     result = pd.concat(frames, ignore_index=True)
     result["run_time"] = run_time
