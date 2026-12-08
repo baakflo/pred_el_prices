@@ -3,6 +3,8 @@
 _scratch/
 CLAUDE.md
 .claude/
+.worktrees/
+promo/
 
 # Data cache and archives are local-only (Parquet cache, weather archive)
 data/
