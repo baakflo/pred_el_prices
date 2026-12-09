@@ -1,5 +1,5 @@
 // Cloudflare Workers config — static-assets-only deployment (no worker script).
-// Deployed by Workers Builds on push, or manually via `npx wrangler deploy`.
+// Deployed by .github/workflows/deploy-site.yml (`npx wrangler deploy`).
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "predict",

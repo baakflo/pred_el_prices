@@ -1,0 +1,77 @@
+name: Deploy site
+
+on:
+  # A change to the site alone: without this it would wait for the next forecast.
+  push:
+    branches: [main]
+    paths: ["site/**"]
+  workflow_dispatch:
+  # publish-forecast.yml calls this after every forecast.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # PREVIEW: a second Worker on a workers.dev address, next to the production
+  # Worker "predict" that Cloudflare Workers Builds still deploys from the old
+  # website repo. Cutover: disconnect Workers Builds, then set this to predict.
+  WORKER_NAME: predict-preview
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Deploys queue behind each other, never behind a forecast: the forecast
+    # workflow has its own group.
+    concurrency:
+      group: site-deploy
+      cancel-in-progress: false
+    steps:
+      # Always the newest main, not the commit that triggered the run: a
+      # forecast run can start an hour before a site change lands and must not
+      # deploy the older site over it.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      # The archive repo is the only home of the site data (public, no token).
+      # Sparse and blobless: the repo is well over a gigabyte, the three paths
+      # the site reads are a few megabytes.
+      - name: Fetch site data
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/baakflo/pred_el_prices_weather_archive.git archive_repo
+          git -C archive_repo sparse-checkout set --no-cone \
+            /site-state/site/latest.json /site-state/site/history.json /site-state/site/days/
+          mkdir -p site/public/data/days
+          cp archive_repo/site-state/site/latest.json archive_repo/site-state/site/history.json \
+            site/public/data/
+          cp archive_repo/site-state/site/days/*.json site/public/data/days/
+
+      # The site build never reads the data, so it succeeds without it and
+      # would ship a page that says "data unavailable". Fail here instead.
+      - name: Check site data
+        run: |
+          jq -e '.delivery_day' site/public/data/latest.json
+          jq -e 'length > 0' site/public/data/history.json
+          echo "days: $(ls site/public/data/days/*.json | wc -l)"
+
+      - name: Build
+        working-directory: site
+        run: |
+          npm ci
+          npm run build
+          test -s dist/data/latest.json
+
+      - name: Deploy
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --name "$WORKER_NAME"

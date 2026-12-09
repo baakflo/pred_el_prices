@@ -207,3 +207,13 @@ jobs:
           done
           echo "::error::website push failed after 3 merge retries"
           exit 1
+
+  # The website from site/: build it with the data just pushed to the state
+  # repo and deploy it. A separate job, so a failed deploy cannot fail the
+  # forecast or its state push; it runs only when the forecast job succeeded.
+  # PREVIEW: deploys next to the "Publish to website" step above until the
+  # cutover removes that step.
+  deploy-site:
+    needs: forecast
+    uses: ./.github/workflows/deploy-site.yml
+    secrets: inherit
