@@ -45,6 +45,21 @@ jobs:
           "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_weather_archive.git"
           archive_repo
 
+      # The fuel price cache (Yahoo proxies) lives in the PRIVATE benchmarks
+      # repo, not in the public state repo (publish-forecast.yml has the
+      # reasons). Read-only here. Fail-soft: without it "Refresh caches" below
+      # rebuilds the series from Yahoo.
+      - name: Fetch fuel cache (private repo)
+        run: |
+          if git clone --depth 1 \
+              "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_benchmarks.git" \
+              private_repo && [ -d private_repo/fuels_daily ]; then
+            rm -rf archive_repo/site-state/cache/fuels_daily
+            cp -r private_repo/fuels_daily archive_repo/site-state/cache/fuels_daily
+          else
+            echo "::warning::no private fuel cache; fuels are rebuilt from Yahoo"
+          fi
+
       - name: Install
         run: uv sync --extra nn
 

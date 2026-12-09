@@ -523,9 +523,10 @@ def forecast_day(
         "shaped": shaped,
         "evening": evening,
         **inputs["flags"],
-        # the day's fuel inputs, logged so a bad settlement shows up in the nets log
-        "fuel_ttf": float(inputs["fuel"][0]),
-        "fuel_eua": float(inputs["fuel"][1]),
+        # whether the day's fuel inputs were usable, so a bad settlement (a missing EUA
+        # reads 0) shows up in the nets log. Not the values: the log is public and the
+        # Yahoo settlements may not be redistributed.
+        "fuel_ok": bool(inputs["fuel"][0] > 0 and inputs["fuel"][1] > 0),
     }
     return hourly, quarters, flags
 
