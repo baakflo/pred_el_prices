@@ -5,23 +5,14 @@ One-time setup builds a reusable template; after that, "rent pod → wait ~90 s
 
 ## One-time setup
 
-### 1. GitHub token (repo read access for the pod)
+The repo is public, so the pod needs no GitHub token.
 
-GitHub → Settings → Developer settings → Fine-grained personal access tokens →
-Generate new token. Repository access: **only `pred_el_prices`**. Permissions:
-**Contents: Read-only**. Copy the token.
-
-### 2. RunPod secret
-
-RunPod console → Settings → Secrets → Create Secret:
-name `github_pat`, value = the token.
-
-### 3. SSH key
+### 1. SSH key
 
 RunPod console → Settings → SSH Public Keys → paste your public key
 (`~/.ssh/id_ed25519.pub`). The official images install it automatically.
 
-### 4. Template
+### 2. Template
 
 RunPod console → Templates → New Template:
 
@@ -31,26 +22,20 @@ RunPod console → Templates → New Template:
 | Container Start Command | see below |
 | Container Disk | 20 GB |
 | Volume | 30 GB mounted at `/workspace` (survives pod stop/restart) |
-| Env var `GITHUB_PAT` | `{{ RUNPOD_SECRET_github_pat }}` |
+| Env var `PEP_REF` | optional: the branch, tag or commit to check out (default `main`) |
 | Expose SSH | keep TCP port 22 exposed (default in official images) |
 
 Container Start Command (one line):
 
 ```
-bash -c 'curl -sf -H "Authorization: token $GITHUB_PAT" https://raw.githubusercontent.com/baakflo/pred_el_prices/main/deploy/runpod/bootstrap.sh | bash; /start.sh'
+bash -c 'curl -sf https://raw.githubusercontent.com/baakflo/pred_el_prices/main/deploy/runpod/bootstrap.sh | bash; /start.sh'
 ```
 
-For the private dev repo, the repo name appears twice — once in the URL
-(where the bootstrap script is downloaded from) and once as `PEP_REPO`
-(which repo the script clones) — and the PAT must be scoped to that repo:
-
-```
-bash -c 'curl -sf -H "Authorization: token $GITHUB_PAT" https://raw.githubusercontent.com/baakflo/pred_el_prices_nl/main/deploy/runpod/bootstrap.sh | PEP_REPO=pred_el_prices_nl bash; /start.sh'
-```
-
-The env var in the template must be named exactly `GITHUB_PAT` (the secret
-behind it may have any name). `curl -sf` fails silently: a wrong variable
-name yields an empty script and a log with no bootstrap lines at all.
+Experiments run from branches pushed to the public repo: push the branch,
+then set `PEP_REF` to its name when renting the pod (an env override on the
+pod, no new template needed). The bootstrap script itself always comes from
+`main`. `curl -sf` fails silently: a wrong URL yields an empty script and a
+log with no bootstrap lines at all.
 
 The bootstrap clones/pulls the repo into `/workspace/pred_el_prices` and runs
 `uv sync`; `/start.sh` is the image's own entrypoint that starts sshd and
@@ -102,10 +87,10 @@ scp -P <port> -r root@<ip>:/workspace/pred_el_prices/data/archive/weather/ecmwf-
 
 ## Notes
 
-- Secrets stay in RunPod; nothing sensitive is in the repo or the template
-  besides the secret *reference*.
+- Nothing sensitive is in the repo or the template.
 - The ENTSO-E key is not needed on pods (they train from the shipped cache);
-  if a pod must fetch data, add `ENTSOE_API_KEY` the same way as the PAT.
+  if a pod must fetch data, create a RunPod secret and reference it in the
+  template as env var `ENTSOE_API_KEY` (`{{ RUNPOD_SECRET_<name> }}`).
 - Untested-by-construction until the first real pod boot; if the start
   command misbehaves, the pod's container logs (pod page → Logs) show the
   bootstrap output line by line.

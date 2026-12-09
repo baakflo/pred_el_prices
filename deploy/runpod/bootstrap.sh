@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # RunPod bootstrap: idempotent setup of pred_el_prices on a fresh pod.
-# Expects GITHUB_PAT in the environment (injected via a RunPod secret).
-# PEP_REPO picks the GitHub repo (default: the public pred_el_prices; the
-# private dev repo pred_el_prices_nl needs a PAT scoped to it).
+# PEP_REF picks what the pod checks out: a branch, tag or commit of the
+# public repo (default: main). Experiments run from pushed branches.
 set -euo pipefail
 
-REPO="${PEP_REPO:-pred_el_prices}"
+REF="${PEP_REF:-main}"
+REPO_URL=https://github.com/baakflo/pred_el_prices.git
 REPO_DIR=/workspace/pred_el_prices
 
-if [ -d "$REPO_DIR/.git" ]; then
+if [ ! -d "$REPO_DIR/.git" ]; then
+    git clone "$REPO_URL" "$REPO_DIR"
+fi
+# a volume from before the repo went token-free still has the PAT in its remote
+git -C "$REPO_DIR" remote set-url origin "$REPO_URL"
+git -C "$REPO_DIR" fetch origin
+git -C "$REPO_DIR" checkout "$REF"
+# a branch follows its remote; a tag or commit is already where it should be
+if git -C "$REPO_DIR" symbolic-ref -q HEAD >/dev/null; then
     git -C "$REPO_DIR" pull --ff-only
-else
-    git clone "https://${GITHUB_PAT}@github.com/baakflo/${REPO}.git" "$REPO_DIR"
 fi
 
 # GRIB decoding: the Linux eccodes wheel has no bundled binary (same as CI)
