@@ -1,0 +1,29 @@
+---
+/*
+ * 404 — served by the Worker for unknown routes (assets.not_found_handling
+ * "404-page" in wrangler.jsonc picks up dist/404.html). English only: the
+ * Worker serves a single 404 page regardless of path, same as WAIFM.
+ */
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Eyebrow from "../components/Eyebrow.astro";
+---
+
+<BaseLayout title="404 · Out of sample" footerContext="ERROR · 404">
+  <section class="mx-auto max-w-5xl px-6 pt-20 pb-24 md:pt-28">
+    <div class="animate-on-scroll">
+      <Eyebrow text="Error · 404" />
+    </div>
+    <h1 class="text-fluid-h1 animate-on-scroll mt-8 font-semibold text-text-primary">
+      Out of sample.
+    </h1>
+    <p class="text-fluid-lead animate-on-scroll mt-6 max-w-2xl text-text-secondary">
+      No forecast exists for this page.
+    </p>
+    <a
+      href="/"
+      class="animate-on-scroll mt-12 inline-block font-mono text-xs uppercase tracking-[0.2em] text-accent hover:text-accent-hover"
+    >
+      ← Back to the forecast
+    </a>
+  </section>
+</BaseLayout>

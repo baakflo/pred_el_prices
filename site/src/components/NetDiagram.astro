@@ -1,0 +1,244 @@
+---
+/*
+ * One network, drawn simply: the six input groups on the left, the body
+ * (three hidden layers of 256 neurons, five drawn per layer) in the
+ * middle, and the head on the right — the quantile head as a ladder of
+ * ordered percentiles, the JSU head as four parameters feeding a skewed
+ * curve. Static inline SVG (no JS), 400 wide so it scales onto a phone
+ * like the LEAR figure; colours are theme tokens, so both themes work.
+ * Input colours follow the site's figures: prices neutral, load blue,
+ * wind/solar orange, weekday grey; the fuel cost in the accent, because it
+ * rescales every price.
+ *
+ * Facts: research repo models/qnn.py (QuantileMLP, DistMLP) and
+ * production/nets.py (BODY: hidden [256, 256, 256]).
+ */
+interface Labels {
+  aria: string;
+  inputs: readonly string[]; // 6: prices, load DE, own RES, neighbours, fuel, weekday
+  fuelTag: string;
+  hidden: string;
+  outQ: string;
+  outJ: string;
+  perHour: string;
+  params: readonly string[]; // 4
+  curve: string;
+}
+interface Props {
+  head: "quantile" | "jsu";
+  labels: Labels;
+}
+const { head, labels: t } = Astro.props;
+
+const IN_X = 4;
+const IN_W = 116;
+const IN_H = 22;
+const IN_Y0 = 16;
+const IN_GAP = 7;
+const inY = (i: number) => IN_Y0 + i * (IN_H + IN_GAP);
+const inputCls = ["nd-price", "nd-load", "nd-res", "nd-nb", "nd-fuel", "nd-dow"];
+
+const LAYER_X = [162, 200, 238];
+const NODE_Y = [34, 64, 94, 124, 154];
+const HEAD_X = 272;
+
+/* quantile ladder: the 9 site levels at their normal-quantile positions */
+const Z = [-2.326, -1.645, -1.282, -0.674, 0, 0.674, 1.282, 1.645, 2.326];
+const ladder = Z.map((z) => 94 - z * 25);
+
+/* an actual Johnson's SU density (γ = −1: leaning, long right tail;
+   δ = 1.4), price along x, closed to the baseline so it can be filled */
+const curve = (() => {
+  const pdf = (z: number) =>
+    (1.4 / Math.sqrt(1 + z * z)) * Math.exp(-0.5 * (-1 + 1.4 * Math.asinh(z)) ** 2);
+  const xs = Array.from({ length: 49 }, (_, k) => 338 + k * 1.25);
+  const zs = xs.map((x) => (x - 346) / 7);
+  const ps = zs.map(pdf);
+  const top = Math.max(...ps);
+  const pts = xs.map((x, k) => `${x.toFixed(1)},${(132 - (46 * ps[k]) / top).toFixed(1)}`);
+  return `M 338,132 L ${pts.join(" L ")} L ${xs[xs.length - 1]},132 Z`;
+})();
+---
+
+<svg class="nd" viewBox="0 0 400 200" role="img" aria-label={t.aria}>
+  <!-- connections: inputs → layer 1 → layer 2 → layer 3 → head -->
+  <g class="nd-wires">
+    {inputCls.map((_, i) => NODE_Y.map((y) => <line x1={IN_X + IN_W} y1={inY(i) + IN_H / 2} x2={LAYER_X[0]} y2={y} />))}
+    {[0, 1].map((l) =>
+      NODE_Y.map((a) => NODE_Y.map((b) => <line x1={LAYER_X[l]} y1={a} x2={LAYER_X[l + 1]} y2={b} />)),
+    )}
+    {head === "quantile"
+      ? NODE_Y.map((y) => <line x1={LAYER_X[2]} y1={y} x2={HEAD_X + 14} y2={94} />)
+      : NODE_Y.map((y) => [34, 64, 94, 124].map((p) => <line x1={LAYER_X[2]} y1={y} x2={HEAD_X} y2={p + 10} />))}
+  </g>
+
+  <!-- inputs -->
+  {
+    t.inputs.map((label, i) => (
+      <g class={`nd-in ${inputCls[i]}`}>
+        <rect x={IN_X} y={inY(i)} width={IN_W} height={IN_H} rx="3" />
+        <text x={IN_X + 8} y={inY(i) + 14.5}>{label}</text>
+      </g>
+    ))
+  }
+  <text class="nd-tag" x={IN_X} y={inY(6) + 4}>{t.fuelTag}</text>
+
+  <!-- body: three hidden layers -->
+  {LAYER_X.map((x) => NODE_Y.map((y) => <circle class="nd-node" cx={x} cy={y} r="5.5" />))}
+  {LAYER_X.map((x) => <text class="nd-dots" x={x} y="176">⋮</text>)}
+  <text class="nd-cap" x={LAYER_X[1]} y="194">{t.hidden}</text>
+
+  <!-- head -->
+  {
+    head === "quantile" ? (
+      <g>
+        {ladder.map((y, i) => (
+          <line
+            class={i === 4 ? "nd-q nd-q-med" : "nd-q"}
+            x1={HEAD_X + 14}
+            x2={HEAD_X + 14 + (i === 4 ? 64 : 64 - Math.abs(i - 4) * 9)}
+            y1={y}
+            y2={y}
+          />
+        ))}
+        <line class="nd-q-axis" x1={HEAD_X + 14} x2={HEAD_X + 14} y1={ladder[8] - 4} y2={ladder[0] + 4} />
+        <text class="nd-cap" x={HEAD_X + 50} y="182">{t.outQ}</text>
+        <text class="nd-cap nd-sub" x={HEAD_X + 50} y="194">{t.perHour}</text>
+      </g>
+    ) : (
+      <g>
+        {t.params.map((p, i) => (
+          <g class="nd-param">
+            <rect x={HEAD_X} y={[34, 64, 94, 124][i]} width="56" height="20" rx="3" />
+            <text x={HEAD_X + 28} y={[34, 64, 94, 124][i] + 13.5}>{p}</text>
+          </g>
+        ))}
+        <path class="nd-curve" d={curve} />
+        <line class="nd-q-axis" x1="336" x2="398" y1="132" y2="132" />
+        <text class="nd-cap nd-small nd-end" x="398" y="150">{t.curve}</text>
+        <text class="nd-cap" x={HEAD_X + 28} y="182">{t.outJ}</text>
+        <text class="nd-cap nd-sub" x={HEAD_X + 28} y="194">{t.perHour}</text>
+      </g>
+    )
+  }
+</svg>
+
+<style>
+  .nd {
+    display: block;
+    width: 100%;
+    max-width: 34rem;
+    height: auto;
+    overflow: visible;
+  }
+
+  .nd-wires line {
+    stroke: var(--color-text-secondary);
+    stroke-width: 0.5;
+    opacity: 0.22;
+  }
+
+  .nd-in rect {
+    fill: var(--color-surface);
+    stroke: var(--nd-c);
+    stroke-width: 1.2;
+  }
+
+  .nd-in text {
+    font: 8.6px var(--font-mono);
+    fill: var(--color-text-primary);
+  }
+
+  .nd-price {
+    --nd-c: hsl(0 6% 50%);
+  }
+  .nd-load {
+    --nd-c: var(--color-viz-blue);
+  }
+  .nd-res {
+    --nd-c: var(--color-viz-orange);
+  }
+  .nd-nb {
+    --nd-c: var(--color-viz-blue);
+  }
+  .nd-nb rect {
+    stroke-dasharray: 3 2;
+  }
+  .nd-fuel {
+    --nd-c: var(--color-accent);
+  }
+  .nd-dow {
+    --nd-c: hsl(0 0% 58%);
+  }
+
+  .nd-tag {
+    font: 8px var(--font-mono);
+    fill: var(--color-accent);
+    letter-spacing: 0.04em;
+  }
+
+  .nd-node {
+    fill: var(--color-surface);
+    stroke: var(--color-text-secondary);
+    stroke-width: 1.2;
+  }
+
+  .nd-dots {
+    font: 11px var(--font-mono);
+    fill: var(--color-text-secondary);
+    text-anchor: middle;
+  }
+
+  .nd-cap {
+    font: 9px var(--font-mono);
+    fill: var(--color-text-secondary);
+    text-anchor: middle;
+    letter-spacing: 0.04em;
+  }
+
+  .nd-sub {
+    font-size: 8px;
+  }
+
+  .nd-small {
+    font-size: 7.5px;
+  }
+
+  .nd-end {
+    text-anchor: end;
+  }
+
+  .nd-q {
+    stroke: var(--color-fan-inner);
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+
+  .nd-q-med {
+    stroke: var(--color-fan-median);
+  }
+
+  .nd-q-axis {
+    stroke: var(--color-text-secondary);
+    stroke-width: 0.8;
+    opacity: 0.6;
+  }
+
+  .nd-param rect {
+    fill: var(--color-surface);
+    stroke: var(--color-accent);
+    stroke-width: 1.2;
+  }
+
+  .nd-param text {
+    font: 8.5px var(--font-mono);
+    fill: var(--color-text-primary);
+    text-anchor: middle;
+  }
+
+  .nd-curve {
+    fill: var(--color-fan-mid);
+    stroke: var(--color-fan-median);
+    stroke-width: 1.4;
+  }
+</style>

@@ -1,0 +1,22 @@
+<!--
+  Option D "spark" — a jagged price line whose silhouette nods at a lightning
+  bolt (electricity) without being a literal clip-art bolt. Red node marks the
+  forecast peak.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { stroke: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { stroke: hsl(0 6% 94%); }
+    }
+  </style>
+  <polyline
+    class="n"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    points="8,46 20,28 28,36 40,12 48,26 56,20"
+  />
+  <circle cx="40" cy="12" r="7.5" fill="hsl(0 66% 47%)" opacity="0.18"/>
+  <circle cx="40" cy="12" r="4.5" fill="hsl(0 66% 47%)"/>
+</svg>

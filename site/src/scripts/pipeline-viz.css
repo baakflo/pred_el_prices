@@ -1,0 +1,527 @@
+/*
+ * Pipeline day-replay figure (#pipeline-root). Everything derives from the
+ * theme tokens in global.css plus the small --pl-* stream palette below —
+ * no other literal colors — so both themes are covered with one override
+ * block. Imported by pipeline-viz.ts (Vite bundles it into the page CSS).
+ *
+ * The script only toggles state: data-step="N" on the SVG plus .pl-on on
+ * each chapter group. All reveal choreography lives here — .pl-draw paths
+ * (pathLength="1") draw in via stroke-dashoffset, .pl-fade elements fade,
+ * the gate walls close via scaleY, the late stream slides in from the
+ * right. Per-element stagger comes from an inline --d delay custom prop.
+ * Exits are deliberately fast: the loop reset should feel like a cut, the
+ * arrivals like events.
+ */
+
+#pipeline-root {
+  /* stream palette: market data on the house data-blue, weather warm,
+     fuels neutral — the merged band and the gate use theme tokens */
+  --pl-market: var(--color-viz-blue);
+  --pl-weather: hsl(28 70% 44%);
+  --pl-fuel: hsl(0 0% 55%);
+}
+
+html[data-theme="dark"] #pipeline-root {
+  --pl-weather: hsl(28 65% 52%);
+  --pl-fuel: hsl(0 0% 50%);
+}
+
+/* narrow screens: the figure scrolls sideways instead of shrinking to mush.
+   .pl-figbox is the positioning context for the swipe hint overlay;
+   .pl-figwrap is the actual scroll container, and its edge fade is a mask
+   toggled by data-fade (set/updated from script on mount, scroll, resize). */
+#pipeline-root .pl-figbox {
+  position: relative;
+}
+
+#pipeline-root .pl-figwrap {
+  overflow-x: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+#pipeline-root .pl-figwrap[data-fade="right"] {
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, black calc(100% - 28px), transparent 100%);
+}
+
+#pipeline-root .pl-figwrap[data-fade="left"] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, black 28px);
+  mask-image: linear-gradient(to right, transparent 0, black 28px);
+}
+
+#pipeline-root .pl-figwrap[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    black 28px,
+    black calc(100% - 28px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    black 28px,
+    black calc(100% - 28px),
+    transparent 100%
+  );
+}
+
+#pipeline-root .pl-svg {
+  display: block;
+  width: 100%;
+  min-width: 40rem;
+  height: auto;
+}
+
+/* one-time swipe affordance, only relevant while the figure actually
+   scrolls (.pl-hint-eligible, set from script once scrollWidth exceeds
+   clientWidth); dismissed permanently on the first user-initiated scroll
+   (autoplay's own panning does not count — see pipeline-viz.ts) */
+#pipeline-root .pl-swipe-hint {
+  display: none;
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.3s ease-out;
+}
+
+#pipeline-root .pl-figbox.pl-hint-eligible .pl-swipe-hint {
+  display: flex;
+}
+
+#pipeline-root .pl-swipe-hint.pl-hint-hidden {
+  opacity: 0;
+}
+
+#pipeline-root .pl-swipe-chevron {
+  display: inline-block;
+  animation: pl-swipe-nudge 1.2s ease-in-out infinite;
+}
+
+@keyframes pl-swipe-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+
+/* the figure never scrolls at this width (min-width: 40rem on .pl-svg), so
+   the hint and edge fade are moot there even if JS hasn't run yet */
+@media (min-width: 40rem) {
+  #pipeline-root .pl-swipe-hint {
+    display: none !important;
+  }
+}
+
+/* --- time chips: the day's moments as the control surface --- */
+#pipeline-root .pl-chips {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+#pipeline-root .pl-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 0.3rem 0.1rem 0.4rem;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  transition:
+    opacity 0.25s,
+    border-color 0.25s;
+}
+
+#pipeline-root .pl-chip-time {
+  font-size: 0.7rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+#pipeline-root .pl-chip-name {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* future moments are dimmed; the past stays lit — time reads left to right */
+#pipeline-root .pl-chip:not(.is-now):not(.is-past) {
+  opacity: 0.5;
+}
+
+#pipeline-root .pl-chip:hover,
+#pipeline-root .pl-chip:focus-visible {
+  opacity: 1;
+}
+
+#pipeline-root .pl-chip.is-now {
+  border-bottom-color: var(--color-accent);
+}
+
+#pipeline-root .pl-chip.is-now .pl-chip-time {
+  color: var(--color-accent);
+}
+
+#pipeline-root .pl-chip:focus-visible,
+#pipeline-root .pl-play:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+#pipeline-root .pl-play {
+  margin-left: auto;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  background: none;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    border-color 0.2s;
+}
+
+#pipeline-root .pl-play:hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+#pipeline-root .pl-ic {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+#pipeline-root .pl-play[data-playing="1"] .pl-ic-play {
+  display: none;
+}
+
+#pipeline-root .pl-play[data-playing="0"] .pl-ic-pause {
+  display: none;
+}
+
+/* --- figure text --- */
+#pipeline-root .pl-name {
+  fill: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+#pipeline-root .pl-meta {
+  fill: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+}
+
+#pipeline-root .pl-center {
+  text-anchor: middle;
+}
+
+#pipeline-root .pl-end {
+  text-anchor: end;
+}
+
+/* --- streams, band, gate, chip, output --- */
+#pipeline-root .pl-stream {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+/* moving gaps on top of the streams: data flowing left to right */
+#pipeline-root .pl-dash {
+  fill: none;
+  stroke: var(--color-bg);
+  stroke-dasharray: 3 15;
+  opacity: 0.6;
+  animation: pl-flow 1.6s linear infinite;
+}
+
+#pipeline-root .pl-band {
+  fill: none;
+  stroke: var(--color-text-secondary);
+  stroke-width: 7;
+  stroke-linecap: round;
+  opacity: 0.5;
+}
+
+#pipeline-root .pl-node {
+  fill: var(--color-text-secondary);
+}
+
+#pipeline-root .pl-wall {
+  fill: var(--color-accent);
+  transform-box: fill-box;
+}
+
+#pipeline-root .pl-wall-t {
+  transform-origin: 50% 0%;
+}
+
+#pipeline-root .pl-wall-b {
+  transform-origin: 50% 100%;
+}
+
+#pipeline-root .pl-late {
+  fill: none;
+  stroke: var(--pl-fuel);
+  stroke-width: 2;
+  stroke-dasharray: 5 5;
+  opacity: 0.65;
+}
+
+#pipeline-root .pl-late-end {
+  fill: var(--pl-fuel);
+  opacity: 0.8;
+}
+
+/* source icons: 24-box paths in a scaled group; the group carries the
+   stream color inline, paths inherit it */
+#pipeline-root .pl-src-ic path {
+  fill: none;
+  stroke-width: 2.6; /* ÷ 0.583 group scale ≈ 1.5 on stage */
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* the model card the weather feeds: two in-house tree models whose
+   forecasts (wind, solar, demand) are what the table actually receives */
+#pipeline-root .pl-srcbox {
+  fill: var(--color-surface);
+  stroke: var(--color-border);
+}
+
+#pipeline-root .pl-srcbox-ic path {
+  fill: none;
+  stroke: var(--pl-weather);
+  stroke-width: 2.2; /* ÷ 0.7 group scale ≈ 1.5 on stage */
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* the card's output rows: what each tree produces */
+#pipeline-root .pl-srcrow {
+  fill: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+/* the card's output stream: our own forecasts, in the forecast color */
+#pipeline-root .pl-own {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+/* the model as a weight matrix — most cells stay dark, the lit ones are
+   the weights LASSO let survive (same story the model section tells) */
+#pipeline-root .pl-cell {
+  fill: var(--color-border);
+}
+
+#pipeline-root .pl-cell-on {
+  fill: var(--color-accent);
+}
+
+#pipeline-root .pl-model-name {
+  fill: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+#pipeline-root .pl-out {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+/* the answer: actual prices in the same blue the live charts use */
+#pipeline-root .pl-act {
+  fill: none;
+  stroke: var(--color-viz-blue);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+#pipeline-root .pl-act-label {
+  fill: var(--color-viz-blue);
+}
+
+/* --- reveal machinery: the script toggles .pl-on per chapter --- */
+#pipeline-root .pl-draw {
+  stroke-dasharray: 1;
+}
+
+#pipeline-root .pl-part:not(.pl-on) .pl-draw {
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 0.25s,
+    opacity 0.2s;
+}
+
+#pipeline-root .pl-part.pl-on .pl-draw {
+  stroke-dashoffset: 0;
+  transition:
+    stroke-dashoffset 0.8s cubic-bezier(0.16, 1, 0.3, 1) var(--d, 0s),
+    opacity 0.3s var(--d, 0s);
+}
+
+#pipeline-root .pl-part:not(.pl-on) .pl-fade {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+#pipeline-root .pl-part.pl-on .pl-fade {
+  transition: opacity 0.45s ease-out var(--d, 0s);
+}
+
+/* the gate closes like jaws around the band that already passed */
+#pipeline-root .pl-part:not(.pl-on) .pl-wall {
+  transform: scaleY(0);
+  transition: transform 0.25s;
+}
+
+#pipeline-root .pl-part.pl-on .pl-wall {
+  transform: scaleY(1);
+  transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1) var(--d, 0s);
+}
+
+/* late data slides in from the right — from later in the day — and stops */
+#pipeline-root .pl-part:not(.pl-on) .pl-slide {
+  opacity: 0;
+  transform: translateX(26px);
+  transition:
+    transform 0.25s,
+    opacity 0.2s;
+}
+
+#pipeline-root .pl-part.pl-on .pl-slide {
+  transform: translateX(0);
+  transition:
+    transform 0.9s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.35s;
+}
+
+/* --- emphasis: spotlight the current chapter --- */
+#pipeline-root .pl-part {
+  opacity: 0.78;
+  transition: opacity 0.25s;
+}
+
+#pipeline-root .pl-svg[data-step="1"] .pl-c1,
+#pipeline-root .pl-svg[data-step="2"] .pl-c2,
+#pipeline-root .pl-svg[data-step="3"] .pl-c3,
+#pipeline-root .pl-svg[data-step="4"] .pl-c4,
+#pipeline-root .pl-svg[data-step="5"] .pl-c5 {
+  opacity: 1;
+}
+
+#pipeline-root .pl-svg[data-step="1"] .pl-c1 .pl-name,
+#pipeline-root .pl-svg[data-step="2"] .pl-c2 .pl-name,
+#pipeline-root .pl-svg[data-step="3"] .pl-c3 .pl-name {
+  fill: var(--color-accent);
+}
+
+/* --- detail panel --- */
+#pipeline-root .pv-detail {
+  margin-top: 1.25rem;
+  padding: 1rem 1.25rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+#pipeline-root .pv-detail-title {
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+
+#pipeline-root .pv-detail-body {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+/* the replay swaps texts of different lengths — reserve room so the page
+   doesn't pump while the day advances (desktop only) */
+@media (min-width: 768px) {
+  #pipeline-root .pv-detail-body {
+    min-height: 8em;
+  }
+}
+
+/* phones: the control row centers with the rest of the section */
+@media (max-width: 767px) {
+  #pipeline-root .pl-chips {
+    justify-content: center;
+  }
+
+  #pipeline-root .pl-chip {
+    align-items: center;
+  }
+
+  #pipeline-root .pl-play {
+    margin-left: 0;
+  }
+}
+
+@keyframes pl-flow {
+  from {
+    stroke-dashoffset: 18;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #pipeline-root .pl-dash {
+    animation: none;
+  }
+
+  #pipeline-root .pl-part,
+  #pipeline-root .pl-draw,
+  #pipeline-root .pl-fade,
+  #pipeline-root .pl-wall,
+  #pipeline-root .pl-slide,
+  #pipeline-root .pl-chip {
+    transition: none !important;
+  }
+
+  #pipeline-root .pl-swipe-chevron {
+    animation: none;
+  }
+}

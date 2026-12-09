@@ -1,0 +1,25 @@
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Redirecting…</title>
+    <script is:inline>
+      (function () {
+        var lang = navigator.language && navigator.language.startsWith("de") ? "de" : "en";
+        window.location.replace("/" + lang + "/");
+      })();
+    </script>
+    <!-- No-JS fallback: meta refresh to the x-default locale; the body links remain
+         as a last resort if refresh is also disabled. -->
+    <noscript>
+      <meta http-equiv="refresh" content="0; url=/en/" />
+    </noscript>
+  </head>
+  <body>
+    <noscript>
+      <p>Please select your language / Bitte wählen Sie Ihre Sprache:</p>
+      <a href="/en/">English</a> | <a href="/de/">Deutsch</a>
+    </noscript>
+  </body>
+</html>

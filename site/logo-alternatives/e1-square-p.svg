@@ -1,0 +1,20 @@
+<!--
+  E1 "square p" — the p drawn from right angles only, same visual language as
+  the stepped price curves; red full stop keeps the "published, final" note.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { stroke: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { stroke: hsl(0 6% 94%); }
+    }
+  </style>
+  <polyline
+    class="n"
+    stroke-width="5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    points="22,58 22,12 42,12 42,32 22,32"
+  />
+  <circle cx="50" cy="53" r="5.5" fill="hsl(0 66% 47%)"/>
+</svg>

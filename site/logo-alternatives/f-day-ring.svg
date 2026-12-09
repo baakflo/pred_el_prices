@@ -1,0 +1,23 @@
+<!--
+  Option F "day ring" — a 24-hour clock ring containing one day of stepped
+  hourly prices, red node on the forecast endpoint. "One day of prices,
+  every day."
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { stroke: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { stroke: hsl(0 6% 94%); }
+    }
+  </style>
+  <circle class="n" cx="32" cy="32" r="24" stroke-width="3.5" stroke-opacity="0.9"/>
+  <polyline
+    class="n"
+    stroke-width="3.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    points="17,37 25,37 25,27 33,27 33,33 41,33 41,25 45,25"
+  />
+  <circle cx="45" cy="25" r="6.5" fill="hsl(0 66% 47%)" opacity="0.18"/>
+  <circle cx="45" cy="25" r="3.8" fill="hsl(0 66% 47%)"/>
+</svg>

@@ -1,0 +1,21 @@
+<!--
+  D3 "bolt+" — steeper amplitude and a heavier stroke so the bolt reading
+  comes forward; still plotted like data, red node on the strike peak.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { stroke: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { stroke: hsl(0 6% 94%); }
+    }
+  </style>
+  <polyline
+    class="n"
+    stroke-width="5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    points="10,44 22,18 30,34 44,8 50,30 56,24"
+  />
+  <circle cx="44" cy="8" r="7.5" fill="hsl(0 66% 47%)" opacity="0.18"/>
+  <circle cx="44" cy="8" r="4.5" fill="hsl(0 66% 47%)"/>
+</svg>

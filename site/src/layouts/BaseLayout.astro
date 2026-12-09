@@ -1,0 +1,308 @@
+---
+import { ClientRouter } from "astro:transitions";
+import "../styles/global.css";
+import Background from "../components/Background.astro";
+import BaakesLogo from "../components/BaakesLogo.astro";
+import PredictMark from "../components/PredictMark.astro";
+import ThemeToggle from "../components/ThemeToggle.astro";
+import { content, languages, siteConfig, type Lang } from "../content/site";
+
+interface Props {
+  title?: string;
+  description?: string;
+  lang?: Lang;
+  /** Right-hand mono line in the footer, e.g. "DE-LU · DAY-AHEAD". */
+  footerContext?: string;
+}
+
+const { lang = "en", footerContext = "DE-LU · DAY-AHEAD" } = Astro.props;
+const { meta, ui, footer } = content[lang];
+const altLang: Lang = lang === "en" ? "de" : "en";
+const altOgLocale = content[altLang].meta.ogLocale;
+const title = Astro.props.title || meta.title;
+const description = Astro.props.description || meta.description;
+const canonicalUrl = new URL(Astro.url.pathname, siteConfig.url).href;
+const ogImageUrl = new URL("/og.png", siteConfig.url).href;
+const ogImageAlt =
+  lang === "de"
+    ? "Fächerdiagramm der Day-Ahead-Strompreisprognose für Deutschland und Luxemburg für morgen"
+    : "Fan chart of tomorrow's day-ahead electricity price forecast for Germany and Luxembourg";
+
+// hreflang alternates, same computation as the main site: strip the language
+// prefix from the current path and re-prefix per language.
+const currentPath = Astro.url.pathname.replace(`/${lang}`, "");
+const enUrl = new URL(`/en${currentPath}`, siteConfig.url).href;
+const deUrl = new URL(`/de${currentPath}`, siteConfig.url).href;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={description} />
+    <meta name="author" content={siteConfig.author} />
+    <meta name="theme-color" content="#faf9f9" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" hreflang="en" href={enUrl} />
+    <link rel="alternate" hreflang="de" href={deUrl} />
+    <link rel="alternate" hreflang="x-default" href={enUrl} />
+
+    <!-- Open Graph -->
+    <meta property="og:site_name" content={siteConfig.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:locale" content={meta.ogLocale} />
+    <meta property="og:locale:alternate" content={altOgLocale} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="627" />
+    <meta property="og:image:alt" content={ogImageAlt} />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+
+    <title>{title}</title>
+
+    <!--
+      No-FOUC theme bootstrap, same mechanism as the sibling sites: stored
+      preference under the "theme" localStorage key, else prefers-color-scheme.
+      Runs inline before first paint; also keeps <meta name="theme-color">
+      in sync (hex values mirror src/scripts/theme.ts).
+    -->
+    <script is:inline>
+      (function () {
+        var theme = localStorage.getItem("theme");
+        if (theme !== "light" && theme !== "dark") {
+          theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        if (theme === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", theme === "dark" ? "#0b0909" : "#faf9f9");
+      })();
+    </script>
+
+    <ClientRouter />
+  </head>
+  <body class="min-h-screen">
+    <Background />
+
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:px-4 focus:py-2 focus:bg-accent focus:text-on-accent focus:text-sm"
+    >
+      {ui.skipToContent}
+    </a>
+
+    <div class="flex min-h-screen flex-col">
+      <header
+        class="fixed top-0 left-0 right-0 z-50 border-b border-border bg-bg/80 px-6 backdrop-blur-md"
+      >
+        <div class="mx-auto flex h-16 max-w-5xl items-center justify-between">
+          <!-- data-astro-reload: clicking the mark while already on the page
+               would otherwise client-swap the same document in place — the
+               explainers end up half-mounted and the scroll position sticks.
+               A real load means "back to the top, fresh page", as expected. -->
+          <a
+            href={`/${lang}/`}
+            data-astro-reload
+            aria-label={siteConfig.name}
+            class="flex items-center text-text-primary hover:text-accent-hover transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:-m-[5px] [@media(pointer:coarse)]:p-[5px]"
+          >
+            <PredictMark size={34} />
+          </a>
+          <div class="flex items-center gap-4">
+            <!-- EN/DE switcher, styled like the main site's: mono small caps,
+                 active language on the accent background. -->
+            <div
+              class="inline-flex items-center overflow-hidden rounded-sm border border-border font-mono text-xs tracking-wider"
+              role="group"
+              aria-label={ui.languageSwitcher}
+            >
+              {
+                languages.map((l) => {
+                  const isActive = l === lang;
+                  const label = l.toUpperCase();
+                  return isActive ? (
+                    <span
+                      class="flex items-center justify-center bg-accent px-2 py-1 font-semibold text-on-accent [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                      aria-current="true"
+                    >
+                      {label}
+                    </span>
+                  ) : (
+                    <a
+                      href={`/${l}/`}
+                      data-astro-reload
+                      data-lang-switch
+                      class="flex items-center justify-center px-2 py-1 text-text-secondary transition-colors hover:bg-surface/60 hover:text-text-primary motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+                      aria-label={`${ui.switchTo} ${label}`}
+                    >
+                      {label}
+                    </a>
+                  );
+                })
+              }
+            </div>
+            <ThemeToggle label={ui.themeToggle} />
+            <a
+              href={siteConfig.mainSiteUrl}
+              class="flex items-center rounded-sm transition-opacity hover:opacity-80 focus:outline-2 focus:outline-accent focus:outline-offset-2 motion-reduce:transition-none [@media(pointer:coarse)]:-m-[5px] [@media(pointer:coarse)]:p-[5px]"
+              aria-label={ui.mainSiteAria}
+            >
+              <BaakesLogo size={34} wordmarkClass="max-sm:hidden" />
+            </a>
+          </div>
+        </div>
+      </header>
+
+      <main id="main-content" class="flex-1 pt-16">
+        <slot />
+      </main>
+
+      <footer class="border-t border-border px-6 py-8">
+        <div
+          class="mx-auto flex max-w-5xl flex-wrap items-baseline justify-between gap-x-6 gap-y-2 font-mono text-xs uppercase tracking-[0.2em] text-text-secondary"
+        >
+          <a
+            href={siteConfig.mainSiteUrl}
+            class="hover:text-text-primary transition-colors motion-reduce:transition-none"
+          >
+            {siteConfig.brand}
+          </a>
+          <nav
+            class="flex flex-wrap items-baseline gap-x-6 gap-y-2"
+            aria-label={lang === "de" ? "Rechtliches" : "Legal"}
+          >
+            <a
+              href={`${siteConfig.mainSiteUrl}/${lang}/impressum`}
+              class="hover:text-text-primary transition-colors motion-reduce:transition-none"
+            >
+              {footer.legalNotice}
+            </a>
+            <a
+              href={`${siteConfig.mainSiteUrl}/${lang}/datenschutz`}
+              class="hover:text-text-primary transition-colors motion-reduce:transition-none"
+            >
+              {footer.privacyPolicy}
+            </a>
+          </nav>
+          <span>{footerContext}</span>
+        </div>
+      </footer>
+    </div>
+
+    <script>
+      let observer: IntersectionObserver | null = null;
+
+      document.addEventListener("astro:page-load", () => {
+        if (observer) observer.disconnect();
+
+        observer = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("is-visible");
+                observer!.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.1 },
+        );
+
+        document.querySelectorAll(".animate-on-scroll").forEach((el) => {
+          observer!.observe(el);
+        });
+      });
+    </script>
+
+    <script>
+      // Language switch is a full page load (data-astro-reload above): the
+      // client-router swap leaves the canvas/SVG explainers half-mounted.
+      // Keep the reader's place across it, anchored to the section in view —
+      // EN/DE copy lengths differ, so raw pixel offsets would drift.
+      const POS_KEY = "lang-switch-pos";
+
+      document.addEventListener("astro:page-load", () => {
+        let raw: string | null = null;
+        try {
+          raw = sessionStorage.getItem(POS_KEY);
+          if (raw) sessionStorage.removeItem(POS_KEY);
+        } catch {
+          /* storage unavailable (private mode) — land at the top */
+        }
+        if (raw) {
+          const m = raw.match(/^([\w-]*):(-?\d+)$/);
+          if (m) {
+            const delta = parseInt(m[2], 10);
+            const apply = (): void => {
+              const anchor = m[1] ? document.getElementById(m[1]) : null;
+              const top = anchor
+                ? anchor.getBoundingClientRect().top +
+                  window.scrollY +
+                  Math.min(delta, anchor.offsetHeight)
+                : delta;
+              // two-arg form (ScrollToOptions support is patchy on older
+              // mobile Safari) — but it obeys the html scroll-behavior:
+              // smooth, so silence that for the jump
+              const de = document.documentElement;
+              const prev = de.style.scrollBehavior;
+              de.style.scrollBehavior = "auto";
+              window.scrollTo(0, top);
+              de.style.scrollBehavior = prev;
+            };
+            // one frame later the explainer scripts (same event) have
+            // mounted their fixed-height stages; re-apply once more after
+            // fonts/late layout settle on slower phones (idempotent — the
+            // anchor position is recomputed each time)
+            requestAnimationFrame(apply);
+            window.setTimeout(apply, 250);
+          }
+        }
+
+        document.querySelectorAll<HTMLAnchorElement>("a[data-lang-switch]").forEach((link) => {
+          link.addEventListener("click", () => {
+            const y = window.scrollY;
+            // the section whose box contains the first content line under
+            // the fixed header (h-16 + a little breathing room)
+            const refY = y + 80;
+            let saved = `:${Math.round(y)}`;
+            document.querySelectorAll<HTMLElement>("main section[id]").forEach((s) => {
+              const top = s.getBoundingClientRect().top + y;
+              if (top <= refY) saved = `${s.id}:${Math.round(y - top)}`;
+            });
+            try {
+              sessionStorage.setItem(POS_KEY, saved);
+            } catch {
+              /* fine — the switch still works, just from the top */
+            }
+          });
+        });
+      });
+    </script>
+
+    <script>
+      import type { TransitionBeforeSwapEvent } from "astro/virtual-modules/transitions-events.js";
+      import { THEME_COLOR, preferredTheme } from "../scripts/theme";
+
+      // Apply theme to the incoming document BEFORE the view-transition swap
+      // completes — prevents a flash of the wrong theme on first navigation.
+      // Same handler as the sibling sites, plus the theme-color meta sync.
+      document.addEventListener("astro:before-swap", (e) => {
+        const doc = (e as TransitionBeforeSwapEvent).newDocument;
+        const theme = preferredTheme();
+        if (theme === "dark") doc.documentElement.setAttribute("data-theme", "dark");
+        else doc.documentElement.removeAttribute("data-theme");
+        doc.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLOR[theme]);
+      });
+    </script>
+  </body>
+</html>

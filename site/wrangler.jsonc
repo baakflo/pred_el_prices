@@ -1,0 +1,12 @@
+// Cloudflare Workers config — static-assets-only deployment (no worker script).
+// Deployed by Workers Builds on push, or manually via `npx wrangler deploy`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "predict",
+  "compatibility_date": "2026-07-09",
+  "assets": {
+    "directory": "./dist",
+    // Serve dist/404.html (src/pages/404.astro) for unknown routes.
+    "not_found_handling": "404-page"
+  }
+}

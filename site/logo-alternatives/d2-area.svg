@@ -1,0 +1,28 @@
+<!--
+  D2 "area" — the spark line over a translucent area fill, like the site's
+  price charts. Red node stays on the peak.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { stroke: hsl(0 20% 15%); }
+    .nf { fill: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { stroke: hsl(0 6% 94%); }
+      .nf { fill: hsl(0 6% 94%); }
+    }
+  </style>
+  <polygon
+    class="nf"
+    opacity="0.08"
+    points="8,46 20,28 28,36 40,12 48,26 56,20 56,54 8,54"
+  />
+  <polyline
+    class="n"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    points="8,46 20,28 28,36 40,12 48,26 56,20"
+  />
+  <circle cx="40" cy="12" r="7.5" fill="hsl(0 66% 47%)" opacity="0.18"/>
+  <circle cx="40" cy="12" r="4.5" fill="hsl(0 66% 47%)"/>
+</svg>

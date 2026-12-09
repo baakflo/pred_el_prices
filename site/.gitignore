@@ -1,0 +1,12 @@
+# dist/ untracked since 2026-08-28: Cloudflare Workers Builds rebuilds from
+# source on every push (npm run build + npx wrangler deploy), so the build
+# output is no longer a deploy artifact.
+dist/
+.astro
+.claude/*
+!.claude/settings.json
+.idea
+node_modules/
+*.stackdump
+_scratch/
+.trash/

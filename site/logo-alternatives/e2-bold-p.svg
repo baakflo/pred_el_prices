@@ -1,0 +1,19 @@
+<!--
+  E2 "bold p" — heavy filled cut for maximum presence at small sizes; the bowl
+  counter is punched out with even-odd fill so it works on any background.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .nf { fill: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .nf { fill: hsl(0 6% 94%); }
+    }
+  </style>
+  <rect class="nf" x="19" y="18" width="7" height="40" rx="3.5"/>
+  <path
+    class="nf"
+    fill-rule="evenodd"
+    d="M33.5 18a13 13 0 1 1 0 26 13 13 0 0 1 0-26Zm0 7a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"
+  />
+  <circle cx="51" cy="52" r="6" fill="hsl(0 66% 47%)"/>
+</svg>

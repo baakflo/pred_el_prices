@@ -1,0 +1,96 @@
+---
+/*
+ * BAAKES brand lockup — constellation mark + BAAKES / SYSTEMS MODELING
+ * wordmark, ported verbatim from ../website/src/components/Logo.astro so the
+ * link back to the main site uses the same home-button visual. Colours ride
+ * on the shared CSS custom properties, so it adapts to light/dark here too.
+ */
+interface Props {
+  /** Square mark size in px. @default 40 */
+  size?: number;
+  /** Extra classes on the wrapper. */
+  class?: string;
+  /** Show the BAAKES wordmark beside the mark. @default true */
+  withWordmark?: boolean;
+  /** Show the SYSTEMS MODELING subtitle under the wordmark. @default true */
+  withSubtitle?: boolean;
+  /** Extra classes on the mark `<svg>` (e.g. responsive resizing — CSS overrides the size attrs). */
+  svgClass?: string;
+  /** Extra classes on the wordmark wrapper (e.g. hide on mobile). */
+  wordmarkClass?: string;
+}
+
+const {
+  size = 40,
+  class: className = "",
+  withWordmark = true,
+  withSubtitle = true,
+  svgClass = "",
+  wordmarkClass = "",
+} = Astro.props;
+
+// Unique gradient id so multiple instances don't collide.
+const uid = Math.random().toString(36).slice(2, 9);
+
+const sats: [number, number][] = [
+  [12, 18],
+  [46, 10],
+  [56, 32],
+  [44, 52],
+  [18, 50],
+];
+---
+
+<span class:list={["inline-flex items-center gap-3", className]}>
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 64 64"
+    aria-hidden="true"
+    class:list={["shrink-0 block", svgClass]}
+  >
+    <defs>
+      <radialGradient id={`bglow-${uid}`} cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="var(--color-accent)" stop-opacity="0.8"></stop>
+        <stop offset="40%" stop-color="var(--color-accent)" stop-opacity="0.2"></stop>
+        <stop offset="100%" stop-color="var(--color-accent)" stop-opacity="0"></stop>
+      </radialGradient>
+    </defs>
+    <circle cx="32" cy="32" r="22" fill={`url(#bglow-${uid})`}></circle>
+    {
+      sats.map(([x, y]) => (
+        <line
+          x1="32"
+          y1="32"
+          x2={x}
+          y2={y}
+          stroke="var(--color-accent)"
+          stroke-opacity="0.7"
+          stroke-width="0.6"
+          stroke-linecap="round"
+        />
+      ))
+    }
+    <line x1="12" y1="18" x2="46" y2="10" stroke="var(--color-accent)" stroke-opacity="0.35" stroke-width="0.5"></line>
+    <line x1="44" y1="52" x2="18" y2="50" stroke="var(--color-accent)" stroke-opacity="0.35" stroke-width="0.5"></line>
+    {
+      sats.map(([x, y]) => (
+        <circle cx={x} cy={y} r="1.7" fill="var(--color-text-primary)" />
+      ))
+    }
+    <circle cx="32" cy="32" r="3.6" fill="var(--color-accent)"></circle>
+    <circle cx="32" cy="32" r="1.4" fill="var(--color-bg)"></circle>
+  </svg>
+  {
+    withWordmark && (
+      <span class:list={["flex flex-col gap-0.5 leading-none", wordmarkClass]}>
+        <span class="font-bold tracking-[0.15em] text-text-primary text-base leading-none">BAAKES</span>
+        {withSubtitle && (
+          <span class="text-[10px] font-normal tracking-[0.25em] uppercase text-text-secondary leading-none">
+            Systems Modeling
+          </span>
+        )}
+      </span>
+    )
+  }
+</span>
