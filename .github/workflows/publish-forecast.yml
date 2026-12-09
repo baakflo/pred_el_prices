@@ -179,8 +179,13 @@ jobs:
           cd archive_repo
           git config user.name "forecast-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # never the fuel cache: Yahoo data must not reach the public repo
-          git add -A -- . ':!site-state/cache/fuels_daily'
+          # never the fuel cache: Yahoo data must not reach the public repo.
+          # The state repo's .gitignore keeps it out; stop if it ever does not.
+          git add -A
+          if git diff --cached --name-only | grep -q '^site-state/cache/fuels_daily/'; then
+            echo "::error::fuel cache staged for the public state repo; its .gitignore is missing"
+            exit 1
+          fi
           if git diff --cached --quiet; then
             echo "no state changes"
             exit 0
