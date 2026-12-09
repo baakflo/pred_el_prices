@@ -1,119 +1,185 @@
 # pred_el_prices
 
-Day-ahead electricity price forecasting for the German bidding zone (DE-LU):
-an open, reproducible pipeline that publishes a real pre-auction forecast
-every morning and keeps score in public.
+Probabilistic day-ahead electricity price forecasting for the German bidding
+zone (DE-LU). An open pipeline that publishes a real forecast before every
+auction and keeps score in public.
 
-**Live forecast: [predict.baakes-systems-modeling.eu](https://predict.baakes-systems-modeling.eu)** —
-tomorrow's hourly price curve, published before the 12:00 CET auction gate
-closes, with the actual cleared prices filled in next to it the same
-afternoon.
+**Live forecast: [predict.baakes-systems-modeling.eu](https://predict.baakes-systems-modeling.eu)**
 
-Goal: reproduce the open academic benchmarks (LEAR, DNN — Lago et al. 2021),
-then beat them with calibrated predictive distributions built on
-physics-informed features (residual load, fuel/carbon costs, merit order
-structure). The model in production today is deliberately simple — a daily
-recalibrated linear model (LEAR); the probabilistic phase is next. Full plan:
-[docs/pred_el_prices_project_plan.md](docs/pred_el_prices_project_plan.md).
+The site shows tomorrow's price curve with its uncertainty bands, published
+before the 12:00 CET auction gate closes. The actual prices appear next to it
+the same afternoon, and every day is scored.
 
-## Results so far (linear phase, complete)
+## What is published
 
-Working rule throughout: hypotheses are pre-registered before the test runs;
-negative results get the same report treatment as positive ones.
+The published forecast is an equal-weight mix of two models, over 99 quantile
+levels:
 
-| What | Result | Report |
+- **24 neural networks**: 12 quantile networks and 12 JSU networks, which
+  predict the parameters of a Johnson SU distribution. They are retrained
+  every week on the last four years and recalibrated every day.
+- **A fine-tuned t0-beta**, a time-series foundation model by The Forecasting
+  Company, fine-tuned here on German price data. The weights and a short
+  write-up are in the [t0-all release](https://github.com/baakflo/pred_el_prices/releases/tag/t0-all).
+
+A linear model (LEAR, Lago et al. 2021) runs alongside as the benchmark and as
+the fallback.
+
+Two rules hold for every forecast:
+
+- Every input is knowable before the gate. The forecast is logged before the
+  gate and never changed afterwards.
+- A degraded run says so. Each day carries flags for late weather, substitute
+  inputs and missing models.
+
+## How a day runs
+
+GitHub Actions workflows do everything, started by an external scheduler:
+
+1. Early morning: archive the weather forecasts and grid data that cannot be
+   downloaded again later.
+2. 09:15 UTC: forecast tomorrow. A retry follows at 09:50.
+3. After the auction: fetch the results and score the day.
+4. 21:35 UTC: a first forecast for the day after tomorrow.
+5. Saturday evening: retrain the networks.
+
+Every forecast run ends by building and deploying the website.
+[docs/architecture.md](docs/architecture.md) has the full timeline and the
+data flow on one page.
+
+## Results
+
+Hypotheses are registered before a test runs. Negative results get the same
+write-up as positive ones.
+
+| What | Result | Where |
 |---|---|---|
-| Reproduce LEAR (Lago et al. 2021) | matches published numbers, all 4 calibration windows | [lear_reproduction](reports/lear_reproduction/) |
-| Own data pipeline vs benchmark dataset, same model + horizon | ours wins at every matched config (rMAE 0.482 vs 0.506) | [lear_same_horizon](reports/lear_same_horizon/) |
-| Hypothesis: splitting the RES forecast (wind on/offshore + solar) helps post-2021 | **refuted** — the aggregate wins nearly every year; floor is now LEAR(364, academic exog) **rMAE 0.407** on 2019–2026 | [lear_feature_ablation](reports/lear_feature_ablation/) |
-| Hypothesis: ECMWF ensemble spread predicts daily model error | **not supported** (2023 era, 10 m wind): zero partial correlation given windiness; hub-height re-test registered | [spread_vs_error](reports/spread_vs_error/) |
+| Reproduce LEAR (Lago et al. 2021) | matches the published numbers at all four calibration windows | [report](reports/lear_reproduction/) |
+| LEAR on this pipeline's data, 2019–2026 | MAE 15.2 EUR/MWh, rMAE 0.44. This is the benchmark. | [report](reports/lear_feature_ablation/) (see note) |
+| Hypothesis: splitting the renewables forecast into wind and solar helps | refuted, the aggregate wins in nearly every year | [report](reports/lear_feature_ablation/) |
+| Hypothesis: weather ensemble spread predicts the model's daily error | not supported, in two tests | [report](reports/spread_vs_error/), [re-test](reports/spread_vs_error_retest/) |
+| 24 networks, production code replayed over a year (353 days to September 2026) | MAE 13.27, pinball 4.87, the 80 % band covers 78.9 % | [report](reports/qnn_replay/) |
+| Mix of the networks and zero-shot t0, same year | MAE 11.88 against 13.27 for the networks alone | [t0 write-up](docs/research/06-t0-foundation-model.md) |
+| Fine-tuning t0 | pinball of the mix 3.6 % lower than with zero-shot t0, on 172 days | [t0-all release](https://github.com/baakflo/pred_el_prices/releases/tag/t0-all) |
 
-(rMAE = MAE relative to the weekly-naive forecast; naive = 1.00 by
-definition, lower is better. It is scale-free, so results compare across
-price eras.)
+All rows are backtests or replays. The live record is the scorecard on the
+site.
 
-Interactive explainers (how LEAR works, L1/L2 geometry, feature packaging):
-[reports/explainers/](reports/explainers/). Report pages are plain HTML —
-open locally or via the project site.
+rMAE is the MAE relative to a naive forecast that repeats the same hour of last
+week. Pinball loss scores the whole predictive distribution, lower is better.
 
-**Status:** linear phase wrapped; next up is the probabilistic phase
-(distributional neural models scored with CRPS/pinball) — the linear model
-predicts one number per hour and is structurally blind to spikes and
-uncertainty, which is exactly where this market gets interesting.
+Note: the LEAR figures were corrected on 23 September 2026. Counting days in
+UTC had let the backtest see two prices of the auction it was forecasting. The
+LEAR report pages still show the earlier figures (rMAE 0.41).
 
-## The daily forecast, honestly
+More report pages, including interactive explainers, are in
+[reports/](reports/). The full research record, with every registered
+prediction and its outcome, is in [docs/research/](docs/research/). The
+[project plan](docs/pred_el_prices_project_plan.md) is the short version.
 
-Every input the model sees is knowable before the day-ahead auction gate
-(12:00 CET D-1); the published forecast is logged pre-gate and never
-retouched. Each site entry carries honesty flags (`pre_gate`, weather
-vintage) so a degraded run is visible as such. Unattended GitHub Actions
-workflows (externally triggered — see `.github/workflows/`) archive the
-morning weather ensembles, produce the forecast, and fetch the cleared
-prices after the auction to score completed days.
+## Repo map
 
-Forward-collected archives live in
-[pred_el_prices_weather_archive](https://github.com/baakflo/pred_el_prices_weather_archive):
-DWD deletes its open-data files after ~24 h and ENTSO-E serves only the
-latest forecast version, so the forward archive is the only history that
-exists.
+| Folder | What it holds |
+|---|---|
+| `src/pred_el_prices/` | The Python package. `pipeline` fetches and caches data, `features` builds the model inputs, `models` holds LEAR and the networks, `production` is the daily and weekly production path, `experiments` the backtests, `eval` and `reporting` the scoring and report pages. |
+| `.github/workflows/` | The production workflows and CI. |
+| `site/` | The website (Astro). See [site/README.md](site/README.md). |
+| `reports/` | Rendered report pages. Every analysis becomes a page; there are no notebooks. |
+| `docs/` | The architecture page, the production design note, the project plan and the research write-ups in `docs/research/`. |
+| `deploy/runpod/` | Setup for renting a GPU or CPU pod for heavy runs. |
+| `configs/` | Data configuration. |
+| `tests/` | pytest. |
 
-## Reproduce it
+Local only, not in git: `data/` (caches and archives), `runs/` (run
+artifacts), `_scratch/` (study scripts).
+
+Two more repositories belong to the project:
+
+- [pred_el_prices_weather_archive](https://github.com/baakflo/pred_el_prices_weather_archive)
+  holds the archived weather and grid data and the production state. DWD
+  deletes its open-data files after about a day and ENTSO-E serves only the
+  latest version of a forecast, so this archive is the only history that
+  exists. The workflows write to it several times a day, which is why it is
+  separate from the code.
+- A private repository holds daily snapshots of two commercial benchmark
+  forecasts. They may not be redistributed.
+
+## Run it
+
+Install and test:
 
 ```
 uv sync --extra dev
 python -m pytest
 ```
 
-The only credential you need is a free ENTSO-E API key: register at
-[transparency.entsoe.eu](https://transparency.entsoe.eu), request an API
-token (free, takes a day), and put it in
-`~/.config/pred_el_prices/.env` as `ENTSOE_API_KEY=...` (never committed).
+The only credential is a free ENTSO-E API key. Register at
+[transparency.entsoe.eu](https://transparency.entsoe.eu), request API access,
+and put the key in `~/.config/pred_el_prices/.env` as `ENTSOE_API_KEY=...`.
 
-Then build the dataset and run the headline experiment:
+### Rebuild the dataset and the LEAR backtest
 
 ```
-uv run pep fetch-entsoe      # prices, load + RES forecasts (resumable, monthly chunks)
-uv run pep fetch-smard       # SMARD cross-check series (keyless)
-uv run pep fetch-capacity    # monthly installed wind/solar capacity (energy-charts.info)
-uv run pep fetch-fuels       # daily TTF gas / coal / EUA proxies (Yahoo; local only, see licenses)
-uv run pep build-dataset     # leakage-safe hourly feature/target table
-uv run pep run lear-de       # rolling LEAR backtest; artifacts + metrics land in runs/
-uv run pep report-qa         # render the data-QA page into reports/data_qa/
+uv run pep fetch-entsoe      # prices, load and renewables forecasts (resumable, slow the first time)
+uv run pep fetch-smard       # SMARD cross-check series (no key)
+uv run pep fetch-capacity    # installed wind and solar capacity
+uv run pep fetch-fuels       # daily gas and carbon price proxies
+uv run pep build-dataset     # the hourly feature and target table
+uv run pep run lear-de       # rolling LEAR backtest, results land in runs/
+uv run pep report-qa         # data QA page in reports/data_qa/
 ```
 
-`uv run pep --help` lists the rest (forward archivers, the daily `forecast`
-command, experiment overrides via `--set`).
+`uv run pep --help` lists every command.
 
-## Data sources & licenses
+### Run one forecast
 
-The code is MIT ([LICENSE](LICENSE)). The data comes from third parties and
-is **not** all redistributable — which is why the caches are gitignored and
-every result is reproducible from source instead:
+A forecast needs the production state: years of caches, the weather feature
+table and the forecast log. The practical way is to use a copy of the archive
+repo, as the workflow does.
+
+```
+git clone --depth 1 https://github.com/baakflo/pred_el_prices_weather_archive.git state
+gh release download models-latest --pattern nets.pt --dir models
+gh release download t0-all --pattern t0_all.pt --dir models
+
+uv run --extra nn --extra t0 pep forecast \
+  --cache-dir state/site-state/cache \
+  --features state/site-state/ens_features.parquet \
+  --archive-dir state \
+  --out state/site-state/site \
+  --site-models nets --primary mix --mix-from 2026-11-12 \
+  --nets-bundle models/nets.pt \
+  --t0-all-checkpoint models/t0_all.pt
+```
+
+The run updates the caches, forecasts tomorrow and writes the site files to
+`state/site-state/site/`. If the state already holds today's forecast, it does
+not forecast again: it only updates the caches and refreshes the site files.
+Copy `latest.json`, `history.json` and `days/` into `site/public/data/` to see
+the result in the local site.
+
+## Data sources and licences
+
+The code is MIT ([LICENSE](LICENSE)). The data comes from third parties.
 
 | Source | Used for | Terms |
 |---|---|---|
-| [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | day-ahead prices, load + wind/solar forecasts | free API key; reuse with attribution ("Source: ENTSO-E Transparency Platform") |
-| [SMARD](https://www.smard.de) (Bundesnetzagentur) | cross-check prices/load/RES | CC BY 4.0 |
-| [DWD open data](https://opendata.dwd.de) | ICON-EU-EPS weather ensemble | CC BY 4.0 attribution (GeoNutzV) |
-| [ECMWF open data](https://www.ecmwf.int/en/forecasts/datasets/open-data) | IFS ENS weather ensemble | CC BY 4.0 ("contains modified ECMWF open data") |
+| [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | day-ahead prices, load and renewables forecasts for Germany and its neighbours | free API key; reuse with attribution |
+| [ECMWF open data](https://www.ecmwf.int/en/forecasts/datasets/open-data) | IFS ensemble, the weather input of the forecast | CC BY 4.0 |
+| [DWD open data](https://opendata.dwd.de) | ICON ensemble and deterministic runs, archived for later studies | CC BY 4.0 (GeoNutzV) |
+| [SMARD](https://www.smard.de) (Bundesnetzagentur) | cross-check and gap filling for prices, load and renewables | CC BY 4.0 |
 | [energy-charts.info](https://energy-charts.info) (Fraunhofer ISE) | installed capacity | CC BY 4.0 |
-| [PEGELONLINE](https://www.pegelonline.wsv.de) (WSV) | Rhine level at Kaub (fuel-barge logistics) | DL-DE-BY-2.0 |
-| Yahoo Finance | TTF gas / coal / EUA daily proxies | **not redistributable** — never committed anywhere; rebuild locally with `pep fetch-fuels` |
+| [PEGELONLINE](https://www.pegelonline.wsv.de) (WSV) | Rhine level at Kaub, archived for later studies | DL-DE-BY-2.0 |
+| Yahoo Finance | daily gas (TTF) and carbon (EUA) price proxies | not redistributable; kept in a private cache, fetch your own with `pep fetch-fuels` |
+| [t0-beta](https://huggingface.co/theforecastingcompany/t0-beta) (The Forecasting Company) | base weights of the fine-tuned model | Apache 2.0 |
 
-The public archive repo carries per-dataset attribution for everything it
-redistributes.
-
-## Layout
-
-- `src/pred_el_prices/` — package: `pipeline` (data acquisition + cache), `features`, `models`, `eval`, `reporting`
-- `configs/` — YAML configs for data and runs
-- `data/` — local Parquet cache and forward-collected forecast archives (gitignored)
-- `reports/` — rendered HTML report pages; every run/analysis becomes a page (no notebooks)
-- `tests/` — pytest
+The archive repo carries the attribution for each dataset it redistributes.
 
 ## Principles
 
-- Store UTC internally; every feature must be knowable before the 12:00 CET D-1 auction gate.
-- Proper scoring, honest metrics: rMAE against the weekly naive for the linear phase; pinball/CRPS and calibration checks as the probabilistic phase lands.
-- No notebooks — all exploration and results render as report pages.
-- Pre-register predictions before running tests; refutations are results, not failures.
+- UTC internally. Every feature must be knowable before the 12:00 CET gate on
+  the day before delivery.
+- Proper scoring rules for a probabilistic forecast: pinball loss and
+  coverage. MAE only for comparison with benchmarks.
+- No notebooks. All exploration and results render as report pages.
+- Predictions are registered before a test runs. A refutation is a result.

@@ -1,9 +1,10 @@
-"""Shadow forecast of t0-beta fine-tuned on 13 covariate rows ("ALL"): logged, never published.
+"""Forecast of t0-beta fine-tuned on 13 covariate rows ("ALL"): half of the published mix.
 
-The Step-4 winner of the t0 fine-tuning study (pred_el_prices_nl plan, 2026-11-05: report
-half M0 mix 4.905 vs 5.090 zero-shot over three seeds). A forward test next to the
+The Step-4 winner of the t0 fine-tuning study (project plan, 2026-11-05: report half M0
+mix 4.905 vs 5.090 zero-shot over three seeds). Started as a forward test next to the
 zero-shot shadow (production/t0_shadow.py): same origin, context, horizon and quantile
-levels, rows to `t0_all_log/YYYY-MM.parquet`, in no site JSON, fail-soft.
+levels, rows to `t0_all_log/YYYY-MM.parquet`, fail-soft. Its own rows are in no site JSON;
+they reach the site through the mix (last paragraph).
 
 The weights are a full state dict on top of the pinned base revision (`load_model`);
 `predict()` runs unchanged (the fine-tuning forward reproduced it bit for bit). Rows, in

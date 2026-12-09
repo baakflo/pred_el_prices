@@ -9,6 +9,9 @@ acceptable for now.
 Leakage rule: the settlement of day D is only knowable after D's market close,
 so features for the auction at 12:00 CET on D-1 may use settlements up to D-2.
 That shift happens at feature-build time; the cache stores raw settlements.
+
+Yahoo data may not be redistributed: this cache and any value from it must never
+be committed to a public repo or written to a public log (docs/production_v2.md).
 """
 
 import pandas as pd

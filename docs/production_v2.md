@@ -13,13 +13,37 @@ bounds; 15-minute percentiles = hourly percentiles + one median shape
 | DE prices, lags d-1..d-7 (hours 22-23 of d-1 filled from d-2) | ENTSO-E / SMARD / energy-charts caches | fetched daily |
 | DE load forecast (hourly + native 15 min) | ENTSO-E 6.1(b), pre-gate | fetched daily |
 | DE wind/solar | own RES forecast (`daily_forecast.own_res_forecast`), never the TSO's 18:00 forecast | computed daily |
-| Neighbour load forecasts FR NL BE AT PL CZ CH DK1 DK2 (sum) | ENTSO-E 6.1(b), pre-gate | **not fetched** -> add to the daily fetch + seed history |
-| TTF gas, EUA proxy (settlements lagged 2 days) | Yahoo proxies (`pipeline/fuels.py`) | **not fetched** -> add + seed |
+| Neighbour load forecasts FR NL BE AT PL CZ CH DK1 DK2 (sum) | ENTSO-E 6.1(b), pre-gate | fetched daily |
+| TTF gas, EUA proxy (settlements lagged 2 days) | Yahoo proxies (`pipeline/fuels.py`) | fetched daily; cache kept private (see below) |
+
+### Fuel prices: fetched from Yahoo, never published
+
+Yahoo Finance forbids redistributing its data ("You must not redistribute
+information displayed on or provided by Yahoo Finance"). The rules that follow
+from that:
+
+- **Where the cache lives.** `fuels_daily/` in the private repo
+  `pred_el_prices_benchmarks`. Nowhere else.
+- **How the workflows use it.** `publish-forecast.yml` and `train-nets.yml`
+  copy it into `archive_repo/site-state/cache/fuels_daily/`, where the code
+  expects it. The forecast workflow copies the refreshed cache back and pushes
+  it to the private repo. Training only reads it.
+- **What keeps it out of the public repo.** The archive repo ignores the folder
+  (`.gitignore`), and the "Push state" step fails if the folder is ever staged.
+- **Logs.** The nets log records `fuel_ok` (both inputs usable), not the values.
+  No public file may carry fuel values: not the logs, not the site data.
+- **If the private copy is missing.** The run warns and rebuilds the series
+  from Yahoo. If Yahoo also fails, the cache is empty: the networks and t0-all
+  each fail their step with a warning and LEAR publishes alone.
+- **If only EUA is missing.** t0-all drops out. The networks run with EUA set
+  to 0, which lowers their fuel-cost scale by about 15 %. The log shows
+  `fuel_ok` false.
+- **Coal.** `MTF=F` stopped updating in 2025-12. No model uses it.
 
 ## Jobs
 
-- **Weekly train** (new workflow, public repo, GitHub-hosted runner; Sunday
-  evening UTC): build the dataset in memory from the state caches, fit 12 JSU +
+- **Weekly train** (`train-nets.yml`, public repo, GitHub-hosted runner; Saturday
+  18:30 UTC): build the dataset in memory from the state caches, fit 12 JSU +
   12 quantile networks on the trailing 1460-day window ending 2 days before the
   coming Monday (same convention as the backtests), persist a model bundle
   (weights + both scalers + config + training window) as a release asset
@@ -108,8 +132,8 @@ scored. `evening`, `load_surrogate`, `partial` and `replay` appear only when the
 day that exists only as a published history curve has `delivery_day`, `model`,
 `pre_gate`, flags and `hours` (no generated_utc, vintage or note); a nets-only day has
 `delivery_day` and `nets`. A file is rewritten only when its content changes (new
-actuals or scores) and is never deleted. The publish job copies them to the website's
-`public/data/days/`.
+actuals or scores) and is never deleted. The site deploy (`deploy-site.yml`) fetches them
+from the archive repo into `site/public/data/days/`.
 
 ## Implementation notes (2026-09-25)
 
@@ -229,7 +253,7 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
 
 - **What is published**: the equal-weight quantile mix of the nets (recalibrated, as
   published until 11-11) and the fine-tuned t0 (`production/t0_all_shadow.py`, weights
-  `t0_all.pt` from the private nl release `t0-all`). t0-all is mixed RAW (no PIT seed
+  `t0_all.pt` from this repo's release `t0-all`). t0-all is mixed RAW (no PIT seed
   exists for it): its 21 levels onto the 99-level grid by PCHIP, as above; the mix clipped
   to the SDAC limits. Quarter-hours as above: the nets' quarter-hours shifted per level by
   what the mix moved their hour (mixed hours + the nets' median shape).
@@ -303,7 +327,7 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
   the site, not a `--primary` choice. Runtime ~1–2 s per run (history 0.5 s on the real
   seed, M1 0.3 s, M3 0.1 s).
 
-## Website (dev branch, local only until approved)
+## Website (live; source in `site/`)
 
 Nets fan (bands 5-95, 10-90, 25-75, median line) is the hero, 15-minute view
 toggle, LEAR as a thin benchmark line; scorecard compares MAE nets vs LEAR per

@@ -39,18 +39,18 @@ export const content = {
      * PRICE_BOUNDS), experiments/qnn_de.py (fuel_cost), models/qh_shape.py.
      */
     netsModel: {
-      lede: "24 neural networks of two kinds forecast 99 percentiles per hour, live since 27 September 2026. Next to them runs t0-beta, a pretrained time-series model. The headline forecast is the mix of both.",
+      lede: "24 neural networks of two kinds forecast 99 percentiles per hour, live since 27 September 2026. Next to them runs t0-beta, a pretrained time-series model, fine-tuned for this market. The headline forecast is the mix of both.",
       tabsAria: "Model",
       tabs: { quantile: "Quantile network", jsu: "JSU network", t0: "t0-beta + mix" },
-      /* Facts: the published day files (t0 block "t0-beta foundation model
-         (zero-shot), 21 levels on the 99-level grid"; mix "24 networks +
-         t0-beta foundation model, equal-weight quantile mix"). Named as
-         a third-party model; no endorsement implied. */
+      /* Facts: the published mix is "24 networks (12 JSU + 12 quantile,
+         recalibrated) + fine-tuned t0-beta" (production/site.py); the
+         fine-tuned weights are the t0-all release of the code repo. Named
+         as a third-party model; no endorsement implied. */
       t0: {
         title: "t0-beta",
         points: [
           "A time-series foundation model by The Forecasting Company, released under the Apache-2.0 licence.",
-          "Zero-shot: used as released, without training on this market.",
+          "Fine-tuned on German day-ahead prices. The fine-tuned weights are public on GitHub.",
           "Output: 21 percentile levels per hour, placed on the same 99-level grid as the networks.",
           "Scored on the same days and hours as the networks.",
         ],
@@ -257,14 +257,14 @@ export const content = {
       },
     },
     netsModel: {
-      lede: "24 neuronale Netze zweier Bauarten liefern pro Stunde 99 Perzentile, live seit dem 27. September 2026. Daneben läuft t0-beta, ein vortrainiertes Zeitreihenmodell. Die Hauptprognose ist der Mix aus beiden.",
+      lede: "24 neuronale Netze zweier Bauarten liefern pro Stunde 99 Perzentile, live seit dem 27. September 2026. Daneben läuft t0-beta, ein vortrainiertes Zeitreihenmodell, nachtrainiert für diesen Markt. Die Hauptprognose ist der Mix aus beiden.",
       tabsAria: "Modell",
       tabs: { quantile: "Quantil-Netz", jsu: "JSU-Netz", t0: "t0-beta + Mix" },
       t0: {
         title: "t0-beta",
         points: [
           "Ein Zeitreihen-Foundation-Model von The Forecasting Company, veröffentlicht unter der Apache-2.0-Lizenz.",
-          "Zero-Shot: so eingesetzt, wie es veröffentlicht wurde, ohne Training auf diesem Markt.",
+          "Nachtrainiert auf deutsche Day-Ahead-Preise. Die nachtrainierten Gewichte sind auf GitHub öffentlich.",
           "Ausgabe: 21 Perzentilstufen pro Stunde, auf dasselbe 99-Stufen-Raster gelegt wie bei den Netzen.",
           "Bewertet an denselben Tagen und Stunden wie die Netze.",
         ],
