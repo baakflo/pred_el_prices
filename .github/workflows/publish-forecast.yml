@@ -88,6 +88,23 @@ jobs:
           "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_weather_archive.git"
           archive_repo
 
+      # The fuel price cache (Yahoo proxies: TTF gas, EUA carbon) lives in the
+      # PRIVATE benchmarks repo: Yahoo Finance data may not be redistributed and
+      # the state repo is public. It is copied into the state checkout, where the
+      # code expects it, and never committed there (the state repo ignores the
+      # folder and "Push state" excludes it). Fail-soft: without the private
+      # copy the forecast rebuilds the series from Yahoo.
+      - name: Fetch fuel cache (private repo)
+        run: |
+          if git clone --depth 1 \
+              "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_benchmarks.git" \
+              private_repo && [ -d private_repo/fuels_daily ]; then
+            rm -rf archive_repo/site-state/cache/fuels_daily
+            cp -r private_repo/fuels_daily archive_repo/site-state/cache/fuels_daily
+          else
+            echo "::warning::no private fuel cache; fuels are rebuilt from Yahoo"
+          fi
+
       - name: Install
         run: uv sync --extra nn --extra t0
 
@@ -162,7 +179,8 @@ jobs:
           cd archive_repo
           git config user.name "forecast-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
+          # never the fuel cache: Yahoo data must not reach the public repo
+          git add -A -- . ':!site-state/cache/fuels_daily'
           if git diff --cached --quiet; then
             echo "no state changes"
             exit 0
@@ -174,6 +192,32 @@ jobs:
           done
           echo "::error::state push failed after 3 merge retries"
           exit 1
+
+      # Save the refreshed fuel cache back to the private repo. Never fails the
+      # job: a lost update is refetched from Yahoo by the next run.
+      - name: Save fuel cache (private repo)
+        if: always()
+        run: |
+          if [ ! -d private_repo/.git ] || [ ! -d archive_repo/site-state/cache/fuels_daily ]; then
+            echo "no fuel cache to save"
+            exit 0
+          fi
+          rm -rf private_repo/fuels_daily
+          cp -r archive_repo/site-state/cache/fuels_daily private_repo/fuels_daily
+          cd private_repo
+          git config user.name "forecast-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A fuels_daily
+          if git diff --cached --quiet; then
+            echo "fuel cache unchanged"
+            exit 0
+          fi
+          git commit -m "Fuel cache $(date -u +%FT%H:%MZ)"
+          for i in 1 2 3; do
+            if git push; then exit 0; fi
+            git pull --no-rebase --no-edit || true
+          done
+          echo "::warning::fuel cache push failed after 3 merge retries"
 
       - name: Publish to website
         run: |
