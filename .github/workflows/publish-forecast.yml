@@ -113,17 +113,16 @@ jobs:
             || echo "::warning::no network bundle; LEAR publishes alone"
 
       # The fine-tuned t0, half of the published mix (production/t0_all_shadow.py), ~1 GB
-      # of weights on a release of the PRIVATE nl repo (read-only token NL_RELEASE_TOKEN).
-      # Every forecast slot, the evening edition included. Missing token or asset: the
-      # nets publish alone (as before the mix), flagged t0_missing in mix_log/.
+      # of weights on the t0-all release of this repo (a fine-tune of t0-beta, Apache-2.0).
+      # Every forecast slot, the evening edition included. Missing asset: the nets
+      # publish alone (as before the mix), flagged t0_missing in mix_log/.
       - name: Fetch fine-tuned t0 weights
         if: env.SLOT == '0915' || env.SLOT == '0950' || env.SLOT == '2135' || env.SLOT == ''
         env:
-          GH_TOKEN: ${{ secrets.NL_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::warning::NL_RELEASE_TOKEN not set; no t0-all, the nets publish alone"; exit 0; fi
-          gh release download t0-all --repo baakflo/pred_el_prices_nl --pattern t0_all.pt \
-            --dir models --clobber || echo "::warning::no fine-tuned t0 weights; the nets publish alone"
+          gh release download t0-all --pattern t0_all.pt --dir models --clobber \
+            || echo "::warning::no fine-tuned t0 weights; the nets publish alone"
 
       # Idempotent: if a pre-gate forecast for tomorrow is already logged, this
       # only refreshes the site JSON (fills in actuals). If the load forecast
