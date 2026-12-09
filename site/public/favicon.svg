@@ -1,0 +1,19 @@
+<!--
+  predict mark — "p." monogram: round bowl, descender stem, red full stop
+  ("published, final"). Echoes the lowercase mono "predict" wordmark. Colors
+  are explicit (favicons don't inherit page theme) with a prefers-color-scheme
+  fallback for dark tab bars; hues mirror the site tokens: neutral
+  hsl(0 20% 15%) / hsl(0 6% 94%), accent hsl(0 66% 47%).
+  Runner-up kept in logo-alternatives/d1-red-tail.svg for a future swap.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { stroke: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { stroke: hsl(0 6% 94%); }
+    }
+  </style>
+  <line class="n" x1="22" y1="20.5" x2="22" y2="58" stroke-width="5" stroke-linecap="round"/>
+  <circle class="n" cx="32.5" cy="30.5" r="10.5" stroke-width="5"/>
+  <circle cx="50" cy="53" r="5.5" fill="hsl(0 66% 47%)"/>
+</svg>

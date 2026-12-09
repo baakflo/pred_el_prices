@@ -1,0 +1,199 @@
+<!doctype html>
+<!--
+  Round 2 — variations of finalists D (spark) and E ("p." monogram).
+  Standalone, open directly in a browser. Same rendering rig as index.html:
+  light/dark at 64/32/16 px plus a header mock next to "predict".
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>predict — logo round 2 (D + E variations)</title>
+<style>
+  :root {
+    --red: hsl(0 66% 47%);
+    font-family: "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  }
+  body {
+    margin: 0;
+    padding: 48px 24px 96px;
+    background: hsl(0 8% 96%);
+    color: hsl(0 20% 15%);
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  h1 {
+    font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.3em;
+    font-size: 1rem;
+    margin: 0 0 4px;
+  }
+  .sub { color: hsl(0 10% 44%); font-size: 0.9rem; margin: 0 0 40px; }
+  .family {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.25em;
+    font-size: 0.8rem;
+    color: hsl(0 10% 44%);
+    border-top: 1px solid hsl(0 12% 85%);
+    padding-top: 24px;
+    margin: 48px 0 24px;
+  }
+  .option { margin-bottom: 48px; }
+  .option h2 { font-size: 1.05rem; margin: 0 0 2px; }
+  .option .why { color: hsl(0 10% 44%); font-size: 0.85rem; margin: 0 0 12px; max-width: 640px; }
+  .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .panels { grid-template-columns: 1fr; } }
+  .panel {
+    border-radius: 8px;
+    padding: 20px;
+    border: 1px solid hsl(0 12% 85%);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .panel.light {
+    background: hsl(0 8% 98%);
+    color: hsl(0 20% 15%);
+    --border: hsl(0 12% 85%);
+    --secondary: hsl(0 10% 44%);
+  }
+  .panel.dark {
+    background: hsl(0 8% 4%);
+    color: hsl(0 6% 94%);
+    border-color: hsl(0 14% 18%);
+    --border: hsl(0 14% 18%);
+    --secondary: hsl(0 10% 46%);
+  }
+  .sizes { display: flex; align-items: flex-end; gap: 24px; }
+  .sizes figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .sizes figcaption {
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    color: var(--secondary);
+  }
+  .sizes svg { display: block; }
+  .headmock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 16px;
+  }
+  .headmock .word {
+    font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.3em;
+  }
+  .headmock .lockup { display: flex; align-items: center; gap: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>logo round 2 — D + E</h1>
+  <p class="sub">Variations of the two finalists. Originals shown first in each family for reference.</p>
+  <div id="options"></div>
+</div>
+
+<script>
+  const RED = "var(--red)";
+  const options = [
+    { family: "D — Spark" },
+    {
+      name: "D0 — Original spark",
+      why: "Round-1 version, for reference: jagged price line hinting at a bolt, red node on the peak.",
+      svg: `<polyline stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="8,46 20,28 28,36 40,12 48,26 56,20"/>
+            <circle cx="40" cy="12" r="7.5" fill="${RED}" opacity="0.18"/><circle cx="40" cy="12" r="4.5" fill="${RED}"/>`
+    },
+    {
+      name: "D1 — Red tail",
+      why: "The segments after the peak turn red: neutral history, accent forecast, node moves to the endpoint. Adds the publish-ahead story to the spark.",
+      svg: `<polyline stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="8,46 20,28 28,36 40,12"/>
+            <polyline stroke="${RED}" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="40,12 48,26 56,20"/>
+            <circle cx="56" cy="20" r="7.5" fill="${RED}" opacity="0.18"/><circle cx="56" cy="20" r="4.5" fill="${RED}"/>`
+    },
+    {
+      name: "D2 — Area",
+      why: "Adds a translucent area fill under the line, like the site's price charts. More “chart”, less “bolt”; the fill gives it weight at 16 px.",
+      svg: `<polygon fill="currentColor" opacity="0.08" points="8,46 20,28 28,36 40,12 48,26 56,20 56,54 8,54"/>
+            <polyline stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="8,46 20,28 28,36 40,12 48,26 56,20"/>
+            <circle cx="40" cy="12" r="7.5" fill="${RED}" opacity="0.18"/><circle cx="40" cy="12" r="4.5" fill="${RED}"/>`
+    },
+    {
+      name: "D3 — Bolt+",
+      why: "Steeper amplitude and a heavier 5 px stroke so the lightning reading comes forward while still plotting like data.",
+      svg: `<polyline stroke="currentColor" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" points="10,44 22,18 30,34 44,8 50,30 56,24"/>
+            <circle cx="44" cy="8" r="7.5" fill="${RED}" opacity="0.18"/><circle cx="44" cy="8" r="4.5" fill="${RED}"/>`
+    },
+    {
+      name: "D4 — Step-spark",
+      why: "Hybrid with the site's stepped curve: calm hourly steps, one sharp spike (price spike = lightning), steps resume. The most “this exact site” of the spark family.",
+      svg: `<polyline stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="6,42 16,42 16,32 24,32 24,38 30,38 36,14 42,38 50,38 50,28 58,28"/>
+            <circle cx="36" cy="14" r="7.5" fill="${RED}" opacity="0.18"/><circle cx="36" cy="14" r="4.5" fill="${RED}"/>`
+    },
+    { family: "E — “p.” monogram" },
+    {
+      name: "E0 — Original “p.”",
+      why: "Round-1 version, for reference: round bowl, descender stem, red full stop.",
+      svg: `<line x1="22" y1="20.5" x2="22" y2="58" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+            <circle cx="32.5" cy="30.5" r="10.5" stroke="currentColor" fill="none" stroke-width="5"/>
+            <circle cx="50" cy="53" r="5.5" fill="${RED}"/>`
+    },
+    {
+      name: "E1 — Square p",
+      why: "The p drawn from right angles only — same visual language as the stepped price curves. Sharper, more technical.",
+      svg: `<polyline stroke="currentColor" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" points="22,58 22,12 42,12 42,32 22,32"/>
+            <circle cx="50" cy="53" r="5.5" fill="${RED}"/>`
+    },
+    {
+      name: "E2 — Bold p",
+      why: "Heavy filled cut for maximum presence at small sizes; the bowl counter is punched out so it works on any background.",
+      svg: `<rect fill="currentColor" x="19" y="18" width="7" height="40" rx="3.5"/>
+            <path fill="currentColor" fill-rule="evenodd" d="M33.5 18a13 13 0 1 1 0 26 13 13 0 0 1 0-26Zm0 7a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/>
+            <circle cx="51" cy="52" r="6" fill="${RED}"/>`
+    },
+    {
+      name: "E3 — Red core",
+      why: "The accent moves inside: red dot as the bowl's counter, no period. Tightest silhouette — the forecast at the heart of the p.",
+      svg: `<line x1="24" y1="20.5" x2="24" y2="58" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+            <circle cx="34.5" cy="30.5" r="10.5" stroke="currentColor" fill="none" stroke-width="5"/>
+            <circle cx="34.5" cy="30.5" r="4.5" fill="${RED}"/>`
+    },
+    {
+      name: "E4 — “p_” terminal",
+      why: "The p plus a red block cursor — terminal prompt vibe, matches the JetBrains Mono aesthetic. “Still running, publishes every day.”",
+      svg: `<line x1="20" y1="20.5" x2="20" y2="58" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+            <circle cx="30.5" cy="30.5" r="10.5" stroke="currentColor" fill="none" stroke-width="5"/>
+            <rect x="44" y="52" width="14" height="6" rx="1.5" fill="${RED}"/>`
+    }
+  ];
+
+  const mark = (inner, size) =>
+    `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+
+  const panel = (theme, inner) => `
+    <div class="panel ${theme}">
+      <div class="sizes">
+        <figure>${mark(inner, 64)}<figcaption>64</figcaption></figure>
+        <figure>${mark(inner, 32)}<figcaption>32</figcaption></figure>
+        <figure>${mark(inner, 16)}<figcaption>16</figcaption></figure>
+      </div>
+      <div class="headmock">
+        <div class="lockup">${mark(inner, 26)}<span class="word">predict</span></div>
+        <span class="word" style="opacity:.35">EN | DE</span>
+      </div>
+    </div>`;
+
+  document.getElementById("options").innerHTML = options.map(o => o.family
+    ? `<div class="family">${o.family}</div>`
+    : `<section class="option">
+        <h2>${o.name}</h2>
+        <p class="why">${o.why}</p>
+        <div class="panels">${panel("light", o.svg)}${panel("dark", o.svg)}</div>
+      </section>`).join("");
+</script>
+</body>
+</html>

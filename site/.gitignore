@@ -1,0 +1,11 @@
+# dist/ is build output: .github/workflows/deploy-site.yml rebuilds from
+# source on every deploy (npm run build + npx wrangler deploy).
+dist/
+.astro
+.claude/*
+!.claude/settings.json
+.idea
+node_modules/
+*.stackdump
+_scratch/
+.trash/

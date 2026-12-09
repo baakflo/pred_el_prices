@@ -1,0 +1,218 @@
+@import "tailwindcss";
+
+/*
+ * Self-hosted variable fonts. One file per family covers all weights + italic.
+ * Listed before Tailwind's theme so token references resolve against the real
+ * loaded family, not the system fallback. No font CDNs.
+ */
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Explicit cascade order. Tailwind's internal layers sit under `reset`/`theme`;
+ * our own author styles live in `layout` so they always win against utility
+ * defaults without relying on source order.
+ */
+@layer reset, theme, layout;
+
+@theme {
+  /*
+   * Same two-theme token pattern as the sibling sites (../WAIFM, ../website):
+   * light values as base, dark deltas overriding the same names in
+   * html[data-theme="dark"] below. Neutrals carry the accent hue (0 = red) at
+   * low saturation — never pure black, tint the neutrals.
+   */
+  --color-bg: hsl(0 8% 98%);
+  --color-surface: hsl(0 10% 94%);
+  --color-surface-elevated: hsl(0 12% 89%);
+  --color-text-primary: hsl(0 20% 15%);
+  --color-text-secondary: hsl(0 10% 44%);
+  --color-accent: hsl(0 66% 47%);
+  --color-accent-hover: hsl(0 66% 55%);
+  /* On-accent label — stays a warm near-white regardless of theme because
+     the accent surface it sits on is always red. */
+  --color-on-accent: hsl(0 20% 98%);
+  --color-border: hsl(0 12% 85%);
+  /* Chart/background grid lines, derived from the text token via relative
+     color syntax so it tracks the palette in both themes (WAIFM pattern). */
+  --color-grid-line: hsl(from var(--color-text-primary) h s l / 0.05);
+  /* Second data-series color for charts that plot two things at once
+     (forecast vs. actual) — a cool contrast to the red accent. Data color,
+     not a neutral, so it may leave the accent hue. */
+  --color-viz-blue: hsl(215 62% 45%);
+  /* Third data-series color: post-gate reconstructions in the history
+     band. Same orange the explainer figures use for derived/weather data,
+     promoted to a token so canvas charts can resolve it per theme. */
+  --color-viz-orange: hsl(28 70% 44%);
+  /* The networks' fan, in the replay report's manner: four OPAQUE,
+     graded tints of the accent hue — 1–99% (98%, just off the ground, so
+     a rare spike visibly lands inside the tail), 5–95, 10–90, 25–75 — each band
+     painted over the last, so the ranges read as clean steps, not a
+     muddy overlap. The median curve is a deeper accent that holds its
+     contrast on the darkest (25–75%) band. */
+  --color-fan-98: hsl(0 40% 95%);
+  --color-fan-outer: hsl(0 44% 91%);
+  --color-fan-mid: hsl(0 48% 85%);
+  --color-fan-inner: hsl(0 48% 76%);
+  --color-fan-median: hsl(0 72% 33%);
+  /*
+   * Card elevation. Resting shadow is near-black-tinted and subtle — depth
+   * cue only. Lift shadow picks up the accent hue (blur ≈ 2× offset).
+   */
+  --shadow-card: 0 1px 3px hsl(from var(--color-text-primary) h s l / 0.06);
+  --shadow-card-lift: 0 8px 20px hsl(from var(--color-accent) h s l / 0.12);
+  --font-sans:
+    "IBM Plex Sans Variable", "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: hsl(0 8% 4%);
+  --color-surface: hsl(0 10% 10%);
+  --color-surface-elevated: hsl(0 12% 18%);
+  --color-text-primary: hsl(0 6% 94%);
+  /* lifted from 46% -> 52% lightness: at hsl(0 8% 4%) bg, 46% measured
+     ~3.95:1 against small text (WCAG needs 4.5:1); 52% measures ~4.86:1,
+     same hue/saturation. */
+  --color-text-secondary: hsl(0 10% 52%);
+  --color-border: hsl(0 14% 18%);
+  /*
+   * Dark-mode shadows: downward shadows don't read on dark bg, so the resting
+   * shadow drops to none and the hover lift becomes an accent-tinted glow —
+   * elevation communicated via light emission.
+   */
+  --shadow-card: none;
+  --shadow-card-lift: 0 0 24px hsl(from var(--color-accent) h s l / 0.2);
+  /* lighter/brighter on dark bg, same role as the light-theme values */
+  --color-viz-blue: hsl(215 70% 64%);
+  --color-viz-orange: hsl(28 65% 52%);
+  /* dark: the grades climb from the ground instead, median light */
+  --color-fan-98: hsl(0 18% 9.5%);
+  --color-fan-outer: hsl(0 24% 14%);
+  --color-fan-mid: hsl(0 30% 20%);
+  --color-fan-inner: hsl(0 34% 30%);
+  --color-fan-median: hsl(0 85% 74%);
+}
+
+@layer layout {
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+    /* Browser surface: the text-input caret picks up the accent, same as
+       the rest of the interactive palette. */
+    caret-color: var(--color-accent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  /* Browser surface: text selection picks up the accent too. Low-alpha
+     tint keeps selected text readable against the theme's own text color
+     rather than swapping to a fixed on-accent color. */
+  ::selection {
+    background-color: hsl(from var(--color-accent) h s l / 0.25);
+    color: var(--color-text-primary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /*
+   * Fluid type — continuous scale between viewport widths instead of a single
+   * md: breakpoint jump. Same utilities as the sibling sites.
+   */
+  .text-fluid-hero {
+    font-size: clamp(2.5rem, 4vw + 1.5rem, 4.5rem);
+    line-height: 1.05;
+  }
+
+  .text-fluid-h1 {
+    font-size: clamp(2rem, 3vw + 1.25rem, 3.75rem);
+    line-height: 1.1;
+  }
+
+  .text-fluid-h2 {
+    font-size: clamp(1.5rem, 1vw + 1.2rem, 1.875rem);
+    line-height: 1.25;
+  }
+
+  .text-fluid-h3 {
+    font-size: clamp(1.125rem, 0.5vw + 1rem, 1.5rem);
+    line-height: 1.3;
+  }
+
+  .text-fluid-lead {
+    font-size: clamp(1rem, 0.5vw + 0.9rem, 1.25rem);
+    line-height: 1.5;
+  }
+
+  /*
+   * Progressive enhancement: only hide animate-on-scroll elements when JS can
+   * actually reveal them. Without the `scripting: enabled` gate, content stays
+   * invisible forever if JS fails — a direct violation of "content must reach
+   * every reader." IntersectionObserver in BaseLayout adds .is-visible; once
+   * that class lands, the :not() rule stops matching and the element reveals
+   * via the base transition below.
+   */
+  .animate-on-scroll {
+    transition:
+      opacity 0.7s ease-out,
+      transform 0.7s ease-out;
+  }
+
+  @media (scripting: enabled) {
+    .animate-on-scroll:not(.is-visible) {
+      opacity: 0;
+      transform: translate3d(0, 24px, 0);
+      will-change: opacity, transform;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-on-scroll,
+    .animate-on-scroll:not(.is-visible) {
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
+  }
+
+  /* exceedance strip: per-hour percentages only where cells can hold
+     them; phones keep the shading and the dots */
+  @media (max-width: 40rem) {
+    .px-heat-num {
+      display: none;
+    }
+  }
+
+  /*
+   * Phones: one centered reading axis. Headings, the hero's mono meta lines
+   * and the about block center; long-form explainer paragraphs keep their
+   * left edge for readability (pv-detail-body, ma-lede stay as authored).
+   */
+  @media (max-width: 767px) {
+    #live,
+    #about,
+    main section > header {
+      text-align: center;
+    }
+
+    #model-arch-root .ma-headline {
+      text-align: center;
+    }
+  }
+}

@@ -1,0 +1,20 @@
+<!--
+  Option C "day profile" — seven hourly price bars tracing the classic
+  day-ahead shape (morning ramp, midday solar dip, evening peak). The evening
+  peak bar is the red accent.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { fill: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { fill: hsl(0 6% 94%); }
+    }
+  </style>
+  <rect class="n" x="5"  y="38" width="6" height="16" rx="1.5"/>
+  <rect class="n" x="13" y="28" width="6" height="26" rx="1.5"/>
+  <rect class="n" x="21" y="34" width="6" height="20" rx="1.5"/>
+  <rect class="n" x="29" y="44" width="6" height="10" rx="1.5"/>
+  <rect class="n" x="37" y="36" width="6" height="18" rx="1.5"/>
+  <rect x="45" y="20" width="6" height="34" rx="1.5" fill="hsl(0 66% 47%)"/>
+  <rect class="n" x="53" y="30" width="6" height="24" rx="1.5"/>
+</svg>

@@ -1,0 +1,32 @@
+<!--
+  Option A "forecast gate" — solid neutral history, a faint vertical gate at
+  "now", then the forecast continues as a dashed red step curve ending on the
+  red node. Tells the publish-before-you-know story. Drop-in favicon: explicit
+  colors + prefers-color-scheme fallback, same pattern as public/favicon.svg.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { stroke: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { stroke: hsl(0 6% 94%); }
+    }
+  </style>
+  <line class="n" x1="34" y1="8" x2="34" y2="56" stroke-width="2" stroke-opacity="0.3" stroke-dasharray="2 3"/>
+  <polyline
+    class="n"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    points="6,42 16,42 16,30 26,30 26,36 34,36"
+  />
+  <polyline
+    stroke="hsl(0 66% 47%)"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-dasharray="5 4"
+    points="34,36 42,36 42,20 52,20"
+  />
+  <circle cx="52" cy="20" r="8" fill="hsl(0 66% 47%)" opacity="0.18"/>
+  <circle cx="52" cy="20" r="4.5" fill="hsl(0 66% 47%)"/>
+</svg>

@@ -1,0 +1,7 @@
+# Security headers, applied by Cloudflare's static-asset layer.
+# SAMEORIGIN (not DENY): the local screenshot harness iframes the site.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

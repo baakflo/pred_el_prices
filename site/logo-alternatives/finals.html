@@ -1,0 +1,155 @@
+<!doctype html>
+<!--
+  Finals — D1 "red tail" vs E0 "p." head to head. The two candidates render
+  in adjacent columns so every row lines up: light panel, dark panel, each
+  with 64/32/16 px and the header mock next to "predict".
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>predict — logo finals: D1 vs E0</title>
+<style>
+  :root {
+    --red: hsl(0 66% 47%);
+    font-family: "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  }
+  body {
+    margin: 0;
+    padding: 48px 24px 96px;
+    background: hsl(0 8% 96%);
+    color: hsl(0 20% 15%);
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  h1 {
+    font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.3em;
+    font-size: 1rem;
+    margin: 0 0 4px;
+  }
+  .sub { color: hsl(0 10% 44%); font-size: 0.9rem; margin: 0 0 40px; }
+  .duel { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 820px) { .duel { grid-template-columns: 1fr; } }
+  .contender { display: flex; flex-direction: column; gap: 12px; }
+  .contender h2 { font-size: 1.05rem; margin: 0; }
+  .contender .why {
+    color: hsl(0 10% 44%);
+    font-size: 0.85rem;
+    margin: 0 0 4px;
+    min-height: 3.6em;
+  }
+  .panel {
+    border-radius: 8px;
+    padding: 20px;
+    border: 1px solid hsl(0 12% 85%);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .panel.light {
+    background: hsl(0 8% 98%);
+    color: hsl(0 20% 15%);
+    --border: hsl(0 12% 85%);
+    --secondary: hsl(0 10% 44%);
+  }
+  .panel.dark {
+    background: hsl(0 8% 4%);
+    color: hsl(0 6% 94%);
+    border-color: hsl(0 14% 18%);
+    --border: hsl(0 14% 18%);
+    --secondary: hsl(0 10% 46%);
+  }
+  .sizes { display: flex; align-items: flex-end; gap: 24px; }
+  .sizes figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .sizes figcaption {
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    color: var(--secondary);
+  }
+  .sizes svg { display: block; }
+  .headmock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 16px;
+  }
+  .headmock .word {
+    font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.3em;
+  }
+  .headmock .lockup { display: flex; align-items: center; gap: 10px; }
+  /* Simulated browser tab row — favicon-size mark next to a tab title. */
+  .tabmock {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px 8px 0 0;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--secondary);
+    max-width: 240px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>finals — D1 vs E0</h1>
+  <p class="sub">Head to head: rows line up across the two columns. Bottom rows mock the header lockup and a browser tab at true favicon size.</p>
+  <div class="duel" id="duel"></div>
+</div>
+
+<script>
+  const RED = "var(--red)";
+  const contenders = [
+    {
+      name: "D1 — Spark, red tail",
+      why: "Jagged price line hinting at a bolt; the segments after the peak turn red — neutral history, accent forecast, node on the endpoint.",
+      svg: `<polyline stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="8,46 20,28 28,36 40,12"/>
+            <polyline stroke="${RED}" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="40,12 48,26 56,20"/>
+            <circle cx="56" cy="20" r="7.5" fill="${RED}" opacity="0.18"/><circle cx="56" cy="20" r="4.5" fill="${RED}"/>`
+    },
+    {
+      name: "E0 — “p.” monogram",
+      why: "Round bowl, descender stem, red full stop — echoes the lowercase mono “predict” wordmark; the period reads as “published, final”.",
+      svg: `<line x1="22" y1="20.5" x2="22" y2="58" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+            <circle cx="32.5" cy="30.5" r="10.5" stroke="currentColor" fill="none" stroke-width="5"/>
+            <circle cx="50" cy="53" r="5.5" fill="${RED}"/>`
+    }
+  ];
+
+  const mark = (inner, size) =>
+    `<svg width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+
+  const panel = (theme, inner) => `
+    <div class="panel ${theme}">
+      <div class="sizes">
+        <figure>${mark(inner, 64)}<figcaption>64</figcaption></figure>
+        <figure>${mark(inner, 32)}<figcaption>32</figcaption></figure>
+        <figure>${mark(inner, 16)}<figcaption>16</figcaption></figure>
+      </div>
+      <div class="headmock">
+        <div class="lockup">${mark(inner, 26)}<span class="word">predict</span></div>
+        <span class="word" style="opacity:.35">EN | DE</span>
+      </div>
+      <div class="tabmock">${mark(inner, 16)}<span>predict — day-ahead prices DE-LU</span></div>
+    </div>`;
+
+  document.getElementById("duel").innerHTML = contenders.map(c => `
+    <div class="contender">
+      <h2>${c.name}</h2>
+      <p class="why">${c.why}</p>
+      ${panel("light", c.svg)}
+      ${panel("dark", c.svg)}
+    </div>`).join("");
+</script>
+</body>
+</html>

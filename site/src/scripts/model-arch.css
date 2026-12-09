@@ -1,0 +1,324 @@
+/*
+ * LEAR weight-matrix explainer (#model-arch-root). The block palette below
+ * is the one place that adds hues, and it tells the same color story as the
+ * pipeline figure: price lags as muted neutrals in the accent hue family,
+ * load on the market-data blue, the RES forecast in the weather orange it
+ * is built from, dummies gray — routed through one --ma-c indirection per
+ * column class. Everything else is theme tokens from global.css.
+ *
+ * The script only toggles state: data-beat="N" on the SVG (three intro
+ * beats, then the interactive deck view) and .on per matrix cell (the
+ * surviving weights of the selected hour). All reveal choreography lives
+ * here. Imported by model-arch.ts.
+ */
+
+#model-arch-root {
+  /* price lags: muted neutrals, stepping lighter with lag distance */
+  --mv-c-p1: hsl(0 6% 38%);
+  --mv-c-p2: hsl(0 6% 46%);
+  --mv-c-p3: hsl(0 6% 54%);
+  --mv-c-p7: hsl(0 6% 62%);
+  /* exogenous series — pipeline colors */
+  --mv-c-load: var(--color-viz-blue);
+  --mv-c-resagg: hsl(28 70% 44%);
+  /* weekday dummies */
+  --mv-c-dummies: hsl(0 0% 58%);
+}
+
+html[data-theme="dark"] #model-arch-root {
+  --mv-c-p1: hsl(0 6% 40%);
+  --mv-c-p2: hsl(0 6% 48%);
+  --mv-c-p3: hsl(0 6% 56%);
+  --mv-c-p7: hsl(0 6% 64%);
+  --mv-c-resagg: hsl(28 65% 52%);
+  --mv-c-dummies: hsl(0 0% 52%);
+}
+
+#model-arch-root .ma-headline {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+#model-arch-root .ma-lede {
+  margin-top: 0.5rem;
+  max-width: 48rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--color-text-primary);
+}
+
+/* the citation under the lede — the borrowed-model claim, checkable */
+#model-arch-root .ma-src {
+  margin-top: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+}
+
+#model-arch-root .ma-src a {
+  color: var(--color-accent);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+
+#model-arch-root .ma-src a:hover {
+  color: var(--color-accent-hover);
+  text-decoration: underline;
+}
+
+/* column classes → the palette, for both cell fills and anything stroked */
+#model-arch-root .b-p1 {
+  --ma-c: var(--mv-c-p1);
+}
+#model-arch-root .b-p2 {
+  --ma-c: var(--mv-c-p2);
+}
+#model-arch-root .b-p3 {
+  --ma-c: var(--mv-c-p3);
+}
+#model-arch-root .b-p7 {
+  --ma-c: var(--mv-c-p7);
+}
+#model-arch-root .b-load {
+  --ma-c: var(--mv-c-load);
+}
+#model-arch-root .b-res {
+  --ma-c: var(--mv-c-resagg);
+}
+#model-arch-root .b-dum {
+  --ma-c: var(--mv-c-dummies);
+}
+
+/* --- controls row: play/pause ---
+   the whole figure column (controls, figure, caption) shares one measure,
+   centered — the SVG is narrow by design so phones need no sideways scroll */
+#model-arch-root .ma-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  max-width: 28rem;
+  margin-inline: auto;
+  margin-top: 1.25rem;
+}
+
+#model-arch-root .ma-play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  background: none;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    color 0.2s,
+    border-color 0.2s;
+}
+
+#model-arch-root .ma-play:hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+#model-arch-root .ma-play:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+#model-arch-root .ma-ic {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+#model-arch-root .ma-play[data-playing="1"] .ma-ic-play {
+  display: none;
+}
+
+#model-arch-root .ma-play[data-playing="0"] .ma-ic-pause {
+  display: none;
+}
+
+/* --- figure: 360-unit viewBox — fits a phone with no sideways scroll --- */
+#model-arch-root .ma-figwrap {
+  margin-top: 0.5rem;
+}
+
+#model-arch-root .ma-svg {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  height: auto;
+  margin-inline: auto;
+}
+
+/* the deck: front sheet frames the matrix, ghosts say "24 deep" */
+#model-arch-root .ma-sheet {
+  fill: var(--color-surface);
+  stroke: var(--color-border);
+}
+
+#model-arch-root .ma-times {
+  fill: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+/* matrix cells; .on = the weights that survive, scattered per column */
+#model-arch-root .ma-cell {
+  fill: var(--ma-c);
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+#model-arch-root .ma-grp {
+  fill: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  text-anchor: middle;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+#model-arch-root .ma-grp-end {
+  text-anchor: end;
+}
+
+/* fan-out to the hour dots */
+#model-arch-root .ma-fanline {
+  fill: none;
+  stroke: var(--color-text-secondary);
+  stroke-width: 0.7;
+  opacity: 0.3;
+  transition:
+    stroke 0.2s,
+    opacity 0.2s;
+}
+
+/* the selection accent belongs to the prune-and-tour beat — during the
+   deck reveal the outputs are still anonymous */
+#model-arch-root .ma-svg[data-beat="3"] .ma-fanline.is-active {
+  stroke: var(--color-accent);
+  stroke-width: 1.4;
+  opacity: 0.9;
+}
+
+#model-arch-root .ma-hour {
+  cursor: pointer;
+}
+
+#model-arch-root .ma-hour circle {
+  fill: var(--color-text-secondary);
+  transition: fill 0.15s;
+}
+
+#model-arch-root .ma-svg[data-beat="3"] .ma-hour.is-active circle,
+#model-arch-root .ma-hour:hover circle {
+  fill: var(--color-accent);
+}
+
+#model-arch-root .ma-hour:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+#model-arch-root .ma-hit {
+  fill: transparent;
+}
+
+#model-arch-root .ma-tick {
+  fill: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  text-anchor: middle;
+}
+
+/* --- beats, in causal order ---
+   1 · every candidate glows the same: the price is their weighted sum
+   2 · the OUTPUTS arrive first: the deck of 24 fans out to the hour dots
+   3 · only then the LASSO prunes — .on survives, the rest go near-dark */
+#model-arch-root .ma-svg[data-beat="1"] .ma-cell {
+  opacity: 0.55;
+  transition-delay: var(--d, 0s); /* the wave-in */
+}
+
+#model-arch-root .ma-svg[data-beat="2"] .ma-cell {
+  opacity: 0.55;
+}
+
+#model-arch-root .ma-svg[data-beat="3"] .ma-cell {
+  opacity: 0.1;
+}
+
+#model-arch-root .ma-svg[data-beat="3"] .ma-cell.on {
+  opacity: 1;
+}
+
+#model-arch-root .ma-svg[data-beat="3"] .ma-grp {
+  opacity: 1;
+}
+
+#model-arch-root .ma-sheet-front {
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+#model-arch-root .ma-svg[data-beat="1"] .ma-sheet-front,
+#model-arch-root .ma-svg[data-beat="2"] .ma-sheet-front,
+#model-arch-root .ma-svg[data-beat="3"] .ma-sheet-front {
+  opacity: 1;
+}
+
+/* the deck reveal: ghosts slide out from behind the front sheet */
+#model-arch-root .ma-deckpart {
+  opacity: 0;
+  transition:
+    opacity 0.6s ease var(--d, 0s),
+    transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) var(--d, 0s);
+}
+
+#model-arch-root rect.ma-deckpart {
+  transform: translate(-5px, 5px);
+}
+
+#model-arch-root .ma-svg[data-beat="2"] .ma-deckpart,
+#model-arch-root .ma-svg[data-beat="3"] .ma-deckpart {
+  opacity: 1;
+  transform: none;
+}
+
+/* mono caption — beat text during the intro, hour numbers afterwards */
+#model-arch-root .ma-caption {
+  max-width: 28rem;
+  margin-inline: auto;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  min-height: 3.7em; /* two mono lines — the texts swap while the replay runs */
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+/* phones: the reading axis centers with the rest of the page */
+@media (max-width: 767px) {
+  #model-arch-root .ma-src {
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #model-arch-root .ma-cell,
+  #model-arch-root .ma-grp,
+  #model-arch-root .ma-sheet-front,
+  #model-arch-root .ma-deckpart,
+  #model-arch-root .ma-fanline,
+  #model-arch-root .ma-hour circle {
+    transition: none !important;
+  }
+}

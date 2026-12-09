@@ -1,0 +1,32 @@
+---
+/*
+ * Mono eyebrow label with a short red rule, e.g. "WHY AI FASCINATES ME · EP.01".
+ * Pass the label via `text` (it is uppercased by CSS), or use the default slot.
+ */
+interface Props {
+  text?: string;
+}
+
+const { text } = Astro.props;
+---
+
+<p class="eyebrow font-mono text-xs uppercase tracking-[0.3em] text-accent">
+  <span class="eyebrow-rule" aria-hidden="true"></span>
+  <span>{text}<slot /></span>
+</p>
+
+<style>
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .eyebrow-rule {
+    display: inline-block;
+    inline-size: 2rem;
+    block-size: 2px;
+    flex: none;
+    background-color: var(--color-accent);
+  }
+</style>

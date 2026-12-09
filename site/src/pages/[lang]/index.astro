@@ -1,0 +1,678 @@
+---
+/*
+ * The single-pager. Sections #pipeline and #model are shells: heading plus an
+ * empty container div (#pipeline-root, #model-arch-root) that the explainer
+ * scripts mount into. The hero is the live forecast itself — a compact title,
+ * then tomorrow's chart (#live-root), then a scroll nudge. The 60-day record
+ * follows in its own section (#track → #live-history-root). All copy comes
+ * from src/content/site.ts, keyed by language.
+ */
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import NetDiagram from "../../components/NetDiagram.astro";
+import { content, languages, siteConfig, type Lang } from "../../content/site";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const { lang } = Astro.params as { lang: Lang };
+const { hero, sections, about, receipts, netsModel } = content[lang];
+---
+
+<BaseLayout lang={lang}>
+  <!--
+    1 · Hero = tomorrow's forecast. A visitor lands on the curve: one plain
+    title, a one-line takeaway (cheapest / priciest hours), then the chart
+    — on a phone the chart starts within the first ~200 px. Legend, meta
+    line and options sit under it (see live-charts.ts).
+  -->
+  <section id="live" class="mx-auto max-w-5xl scroll-mt-24 px-6 pt-5 pb-8 md:pt-14">
+    <h1
+      class="text-xl leading-tight font-semibold text-balance text-text-primary md:text-3xl md:leading-snug"
+    >
+      {hero.title}
+    </h1>
+    <div id="live-root" data-lang={lang} class="mt-2 md:mt-3"></div>
+    <!-- scroll nudge: desktop only — on phones the hero already fills the
+         viewport and the chevron would land below the fold, inviting a
+         scroll the reader is mid-way through anyway -->
+    <div class="animate-on-scroll mt-2 hidden md:flex justify-center">
+      <a
+        href="#pipeline"
+        aria-label={hero.nudge}
+        class="nudge group flex items-center justify-center p-2 text-accent transition-transform hover:translate-y-1 motion-reduce:transition-none"
+      >
+        <!-- chevron: a triangle without its base -->
+        <svg
+          class="h-5 w-5"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
+          <path d="M2.5 5.5 8 11l5.5-5.5" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+      </a>
+    </div>
+    <script>
+      import { initLiveSection } from "../../scripts/live-charts";
+      document.addEventListener("astro:page-load", initLiveSection);
+
+      // The nudge is an invitation to scroll: once the reader takes it, the
+      // chevron dissolves in step with the scroll and only returns at the
+      // top. Direct scroll-linked opacity — no transition needed.
+      document.addEventListener("astro:page-load", () => {
+        const nudge = document.querySelector<HTMLElement>(".nudge");
+        if (!nudge) return;
+        const update = (): void => {
+          if (!nudge.isConnected) {
+            window.removeEventListener("scroll", update);
+            return;
+          }
+          const t = Math.max(0, 1 - window.scrollY / 240);
+          nudge.style.opacity = t.toFixed(3);
+          nudge.style.pointerEvents = t < 0.4 ? "none" : "";
+        };
+        update();
+        window.addEventListener("scroll", update, { passive: true });
+      });
+    </script>
+  </section>
+
+  <!-- 1b · Track record: the same forecast replayed on the last 60 days.
+       The strip + day slot mount into #live-history-root (live-charts.ts);
+       its Overview / Day detail controls stay with it. -->
+  <section id="track" class="mx-auto max-w-5xl scroll-mt-24 px-6 py-16">
+    <header class="animate-on-scroll mb-8">
+      <h2 class="text-fluid-h2 font-semibold text-text-primary">{sections.track.heading}</h2>
+      <p class="track-lede mt-3 text-text-secondary">{sections.track.lede}</p>
+    </header>
+    <div id="live-history-root" data-lang={lang}></div>
+  </section>
+
+  <style is:global>
+    /* Hero chart pieces built by live-charts.ts (runtime DOM, so global).
+       Phones: the chart takes about half the viewport; desktop a bit
+       taller than before. #live-root reserves the chart's height so the
+       page doesn't jump when the data arrives. */
+    #live-root {
+      --lc-chart-h: clamp(300px, 52svh, 460px);
+      min-height: calc(var(--lc-chart-h) + 4.5rem);
+    }
+
+    @media (min-width: 48rem) {
+      #live-root {
+        --lc-chart-h: 380px;
+      }
+    }
+
+    .lc-hero-chart {
+      height: var(--lc-chart-h);
+    }
+
+    .lc-takeaway {
+      max-width: 44rem;
+      font-family: var(--font-sans);
+      font-size: 0.9375rem;
+      line-height: 1.4;
+      color: var(--color-text-primary);
+      text-wrap: balance;
+      /* equal-width digits: the model switch rewrites the numbers in place */
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (min-width: 48rem) {
+      .lc-takeaway {
+        font-size: 1.0625rem;
+        text-wrap: pretty;
+      }
+    }
+
+    .lc-meta {
+      margin-top: 0.6rem;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      line-height: 1.6;
+      letter-spacing: 0.04em;
+      text-align: center;
+      color: var(--color-text-secondary);
+    }
+
+    /* touch: segmented toggles, option labels, the day-view buttons get
+       a 44 px target without making the mouse layout chunky */
+    @media (pointer: coarse) {
+      .lc-tap {
+        min-height: 44px;
+      }
+
+      .lc-tap-sq {
+        min-width: 44px;
+      }
+    }
+
+    .track-lede {
+      max-width: 60ch;
+      line-height: 1.6;
+    }
+  </style>
+
+  <!-- 2 · Pipeline flow [SHELL] -->
+  <section id="pipeline" class="mx-auto max-w-5xl scroll-mt-24 px-6 py-16">
+    <header class="animate-on-scroll mb-8">
+      <h2 class="text-fluid-h2 font-semibold text-text-primary">{sections.pipeline.heading}</h2>
+    </header>
+    <div id="pipeline-root" data-lang={lang} class="animate-on-scroll"></div>
+    <script>
+      import { initPipelineViz } from "../../scripts/pipeline-viz";
+      document.addEventListener("astro:page-load", initPipelineViz);
+    </script>
+  </section>
+
+  <!-- 3 · The model that won [SHELL] -->
+  <section id="model" class="mx-auto max-w-5xl scroll-mt-24 px-6 py-16">
+    <header class="animate-on-scroll mb-8">
+      <h2 class="text-fluid-h2 font-semibold text-text-primary">{sections.model.heading}</h2>
+    </header>
+    <!--
+      Model explainer: three tabs (CSS radios, zero JS — the receipts'
+      pattern) — the two network kinds, each with a simple diagram, and
+      t0-beta with the mix of both. The shared parts (inputs, the steps
+      from 24 networks to one forecast) sit inside both network tabs. The
+      former LEAR tab (weight-matrix figure, scripts/model-arch.ts) is no
+      longer mounted; LEAR stays in the research table below.
+    -->
+    <div class="nm animate-on-scroll">
+      <p class="nm-lede">{netsModel.lede}</p>
+      <div class="nm-tabs">
+        <input type="radio" name="nm-tab" id="nm-t-q" checked />
+        <input type="radio" name="nm-tab" id="nm-t-j" />
+        <input type="radio" name="nm-tab" id="nm-t-t" />
+        <div class="nm-tab-row" role="group" aria-label={netsModel.tabsAria}>
+          <label for="nm-t-q">{netsModel.tabs.quantile}</label>
+          <label for="nm-t-j">{netsModel.tabs.jsu}</label>
+          <label for="nm-t-t">{netsModel.tabs.t0}</label>
+        </div>
+        {
+          (["quantile", "jsu"] as const).map((k) => (
+            <div class={`nm-panel nm-p-${k === "quantile" ? "q" : "j"}`}>
+              <div class="nm-grid">
+                <NetDiagram
+                  head={k}
+                  labels={{
+                    ...netsModel.diagram,
+                    aria: k === "quantile" ? netsModel.diagram.ariaQ : netsModel.diagram.ariaJ,
+                  }}
+                />
+                <ul class="nm-points">
+                  {netsModel.heads[k].points.map((p) => (
+                    <li>{p}</li>
+                  ))}
+                </ul>
+              </div>
+              <div class="nm-grid nm-grid-2">
+                <div>
+                  <h4 class="nm-sub">{netsModel.inputsTitle}</h4>
+                  <ul class="nm-points nm-inputs">
+                    {netsModel.inputs.map((p) => (
+                      <li>{p}</li>
+                    ))}
+                  </ul>
+                  <p class="nm-text">{netsModel.inputsNote}</p>
+                </div>
+                <div>
+                  <h4 class="nm-sub">{netsModel.stepsTitle}</h4>
+                  <ol class="nm-steps">
+                    {netsModel.steps.map((p) => (
+                      <li>{p}</li>
+                    ))}
+                  </ol>
+                </div>
+              </div>
+              <p class="nm-tech">{netsModel.techNote}</p>
+            </div>
+          ))
+        }
+        <div class="nm-panel nm-p-t">
+          <div class="nm-grid nm-grid-2 nm-grid-t0">
+            <div>
+              <h4 class="nm-sub">{netsModel.t0.title}</h4>
+              <ul class="nm-points">
+                {netsModel.t0.points.map((p) => (
+                  <li>{p}</li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h4 class="nm-sub">{netsModel.t0.mixTitle}</h4>
+              <ul class="nm-points">
+                {netsModel.t0.mixPoints.map((p) => (
+                  <li>{p}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <p class="nm-text nm-lear-note">{netsModel.t0.learNote}</p>
+        </div>
+      </div>
+    </div>
+
+    <!--
+      The receipts: every alternative that was tried, scored against the
+      naives, kept or refuted. Native <details> rows — each opens to the
+      why, one at a time (the shared name makes them exclusive where
+      supported), zero JS.
+    -->
+    <div class="rc animate-on-scroll mt-12">
+      <h3 class="rc-heading">{receipts.heading}</h3>
+      <p class="rc-note">{receipts.note}</p>
+      <div class="rc-table">
+        {
+          receipts.rows.map((r) => (
+            <details class={`rc-row rc-${r.verdict}`} name="receipts">
+              <summary>
+                <span class="rc-name">{r.name}</span>
+                <span class="rc-result">{r.result}</span>
+                <span class="rc-verdict">{r.verdictLabel}</span>
+              </summary>
+              <p class="rc-detail">{r.detail}</p>
+              {/* the optional-stopping story: interim look vs registered
+                  endpoint as two tabs (CSS radios, no JS) — the conclusion
+                  is already stated above, the tabs are the evidence */}
+              {"stages" in r && (
+                <div class="rc-tabs">
+                  <input type="radio" name="rc-pv" id="rc-pv-a" checked />
+                  <input type="radio" name="rc-pv" id="rc-pv-b" />
+                  <div class="rc-tab-row">
+                    <label for="rc-pv-a">{r.stages[0].tab}</label>
+                    <label for="rc-pv-b">{r.stages[1].tab}</label>
+                  </div>
+                  <p class="rc-detail rc-stage rc-stage-a">{r.stages[0].text}</p>
+                  <p class="rc-detail rc-stage rc-stage-b">{r.stages[1].text}</p>
+                </div>
+              )}
+              {"lesson" in r && <p class="rc-detail rc-lesson">{r.lesson}</p>}
+            </details>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <style>
+    /* the networks explainer: numbered mono index + short paragraphs */
+    .nm-lede {
+      max-width: 44rem;
+      font-size: 1.05rem;
+      line-height: 1.6;
+      color: var(--color-text-primary);
+    }
+
+    /* model tabs: hidden radios drive the visible panel (receipts pattern) */
+    .nm-tabs {
+      margin-top: 1.75rem;
+    }
+
+    .nm-tabs > input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .nm-tab-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1.5rem;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .nm-tab-row label {
+      padding: 0.35rem 0.1rem 0.45rem;
+      margin-bottom: -1px;
+      border-bottom: 2px solid transparent;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+    }
+
+    #nm-t-q:checked ~ .nm-tab-row label[for="nm-t-q"],
+    #nm-t-j:checked ~ .nm-tab-row label[for="nm-t-j"],
+    #nm-t-t:checked ~ .nm-tab-row label[for="nm-t-t"] {
+      color: var(--color-accent);
+      border-bottom-color: var(--color-accent);
+    }
+
+    #nm-t-q:focus-visible ~ .nm-tab-row label[for="nm-t-q"],
+    #nm-t-j:focus-visible ~ .nm-tab-row label[for="nm-t-j"],
+    #nm-t-t:focus-visible ~ .nm-tab-row label[for="nm-t-t"] {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    .nm-panel {
+      display: none;
+      padding-top: 1.5rem;
+    }
+
+    #nm-t-q:checked ~ .nm-p-q,
+    #nm-t-j:checked ~ .nm-p-j,
+    #nm-t-t:checked ~ .nm-p-t {
+      display: block;
+    }
+
+    /* the t0 tab has no diagram: its two text columns start the panel */
+    .nm-grid-t0 {
+      margin-top: 0.5rem;
+    }
+
+    .nm-lear-note {
+      margin-top: 1.75rem;
+    }
+
+    .nm-grid {
+      margin-top: 1.25rem;
+      display: grid;
+      gap: 1.5rem 2.5rem;
+      grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+      align-items: center;
+    }
+
+    .nm-grid-2 {
+      align-items: start;
+      margin-top: 2rem;
+    }
+
+    .nm-sub {
+      padding-bottom: 0.35rem;
+      border-bottom: 1px solid var(--color-border);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--color-text-secondary);
+    }
+
+    .nm-text {
+      margin-top: 0.5rem;
+      max-width: 44rem;
+      font-size: 0.85rem;
+      line-height: 1.6;
+      color: var(--color-text-secondary);
+    }
+
+    .nm-points,
+    .nm-steps {
+      margin-top: 0.6rem;
+      display: grid;
+      gap: 0.55rem;
+      font-size: 0.85rem;
+      line-height: 1.55;
+      color: var(--color-text-secondary);
+    }
+
+    .nm-points li {
+      position: relative;
+      padding-left: 1rem;
+    }
+
+    .nm-points li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.62em;
+      width: 0.4rem;
+      height: 2px;
+      background: var(--color-accent);
+    }
+
+    .nm-inputs {
+      gap: 0.35rem;
+    }
+
+    .nm-steps {
+      counter-reset: nm-step;
+    }
+
+    .nm-steps li {
+      counter-increment: nm-step;
+      display: grid;
+      grid-template-columns: 1.75rem 1fr;
+    }
+
+    .nm-steps li::before {
+      content: counter(nm-step, decimal-leading-zero);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--color-accent);
+      padding-top: 0.15rem;
+    }
+
+    .nm-tech {
+      margin-top: 1.5rem;
+      max-width: 44rem;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      line-height: 1.6;
+      letter-spacing: 0.03em;
+      color: var(--color-text-secondary);
+    }
+
+    .rc-heading {
+      font-size: 1.125rem;
+      font-weight: 600;
+      color: var(--color-text-primary);
+    }
+
+    .rc-note {
+      margin-top: 0.35rem;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.05em;
+      color: var(--color-text-secondary);
+    }
+
+    .rc-table {
+      margin-top: 1rem;
+      max-width: 48rem;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .rc-row {
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .rc-row summary {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 0.4rem 1.25rem;
+      align-items: baseline;
+      padding: 0.6rem 0.25rem;
+      cursor: pointer;
+      list-style: none;
+    }
+
+    .rc-row summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .rc-name {
+      font-size: 0.875rem;
+      color: var(--color-text-primary);
+    }
+
+    /* disclosure affordance: a drawn chevron that turns when the row opens */
+    .rc-name::before {
+      content: "";
+      display: inline-block;
+      width: 0.38em;
+      height: 0.38em;
+      margin-right: 0.55em;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: rotate(-45deg);
+      opacity: 0.55;
+      transition: transform 0.2s;
+    }
+
+    .rc-row[open] .rc-name::before {
+      transform: rotate(45deg) translate(-0.1em, -0.1em);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .rc-name::before {
+        transition: none;
+      }
+    }
+
+    .rc-result {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      white-space: nowrap;
+      color: var(--color-text-secondary);
+    }
+
+    .rc-verdict {
+      justify-self: end;
+      min-width: 5.5rem;
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .rc-ref .rc-verdict {
+      color: var(--color-text-secondary);
+    }
+
+    .rc-kept .rc-verdict {
+      color: var(--color-accent);
+      font-weight: 600;
+    }
+
+    .rc-refuted .rc-verdict {
+      color: var(--color-text-secondary);
+    }
+
+    .rc-confirmed .rc-verdict {
+      color: var(--color-viz-blue);
+    }
+
+    /* LEAR: retired from the forecast, the research benchmark */
+    .rc-bench .rc-verdict {
+      color: var(--color-text-primary);
+    }
+
+    .rc-row summary:hover .rc-name,
+    .rc-row[open] .rc-name {
+      color: var(--color-accent);
+    }
+
+    .rc-detail {
+      padding: 0 0.25rem 0.8rem;
+      max-width: 40rem;
+      font-size: 0.82rem;
+      line-height: 1.6;
+      color: var(--color-text-secondary);
+    }
+
+    /* two-look tabs inside a row: the interim peek vs the registered
+       endpoint. Hidden radios drive which stage is visible. */
+    .rc-tabs {
+      margin: 0.25rem 0.25rem 0;
+    }
+
+    .rc-tabs input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .rc-tab-row {
+      display: flex;
+      gap: 1.25rem;
+    }
+
+    .rc-tab-row label {
+      padding: 0.2rem 0.1rem 0.3rem;
+      border-bottom: 2px solid transparent;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--color-text-secondary);
+      cursor: pointer;
+    }
+
+    #rc-pv-a:checked ~ .rc-tab-row label[for="rc-pv-a"],
+    #rc-pv-b:checked ~ .rc-tab-row label[for="rc-pv-b"] {
+      color: var(--color-accent);
+      border-bottom-color: var(--color-accent);
+    }
+
+    #rc-pv-a:focus-visible ~ .rc-tab-row label[for="rc-pv-a"],
+    #rc-pv-b:focus-visible ~ .rc-tab-row label[for="rc-pv-b"] {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+
+    .rc-stage {
+      display: none;
+      padding-top: 0.5rem;
+    }
+
+    #rc-pv-a:checked ~ .rc-stage-a,
+    #rc-pv-b:checked ~ .rc-stage-b {
+      display: block;
+    }
+
+    /* the takeaway, set off from the evidence */
+    .rc-lesson {
+      margin: 0.35rem 0.25rem 0.9rem;
+      padding-left: 0.75rem;
+      border-left: 2px solid var(--color-accent);
+      color: var(--color-text-primary);
+    }
+
+    /* phones: result + verdict drop under the name, keeping rows tappable */
+    @media (max-width: 40rem) {
+      .rc-row summary {
+        grid-template-columns: 1fr auto;
+      }
+
+      .rc-name {
+        grid-column: 1 / -1;
+      }
+
+      .rc-verdict {
+        min-width: 0;
+      }
+    }
+  </style>
+
+  <!-- 4 · About -->
+  <section id="about" class="mx-auto max-w-5xl scroll-mt-24 px-6 pt-16 pb-24">
+    <a
+      href={siteConfig.repoUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="animate-on-scroll inline-flex items-center gap-2.5 font-mono text-sm uppercase tracking-[0.2em] text-accent hover:text-accent-hover"
+    >
+      <svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor" aria-hidden="true">
+        <path
+          d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+        ></path>
+      </svg>
+      {about.repoLink}
+    </a>
+    <p
+      class="animate-on-scroll mt-10 font-mono text-xs uppercase tracking-[0.2em] text-text-secondary"
+    >
+      {about.disclaimer}
+    </p>
+  </section>
+</BaseLayout>

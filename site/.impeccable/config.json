@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "layout-transition",
+        "value": "*",
+        "files": [
+          "promo/nets-video.html"
+        ],
+        "createdAt": "2026-09-30T06:47:01.215Z",
+        "reason": "Claude triage: L128 transitions stroke-width on 8 SVG quantile lines once per play; SVG stroke-width does not trigger CSS layout"
+      }
+    ]
+  }
+}

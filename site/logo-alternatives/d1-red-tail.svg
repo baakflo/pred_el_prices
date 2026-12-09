@@ -1,0 +1,28 @@
+<!--
+  D1 "red tail" — spark line where the segments after the peak turn red:
+  history neutral, the forecast tail in accent, node on the endpoint.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <style>
+    .n { stroke: hsl(0 20% 15%); }
+    @media (prefers-color-scheme: dark) {
+      .n { stroke: hsl(0 6% 94%); }
+    }
+  </style>
+  <polyline
+    class="n"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    points="8,46 20,28 28,36 40,12"
+  />
+  <polyline
+    stroke="hsl(0 66% 47%)"
+    stroke-width="4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    points="40,12 48,26 56,20"
+  />
+  <circle cx="56" cy="20" r="7.5" fill="hsl(0 66% 47%)" opacity="0.18"/>
+  <circle cx="56" cy="20" r="4.5" fill="hsl(0 66% 47%)"/>
+</svg>

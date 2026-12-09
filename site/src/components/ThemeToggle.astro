@@ -1,0 +1,81 @@
+---
+/*
+ * Theme toggle, ported from the main site (../website/ThemeToggle.astro) and
+ * adapted to WAIFM's minimal mono header. Same mechanism: flips
+ * html[data-theme="dark"], persists under the shared localStorage key
+ * "theme", and keeps <meta name="theme-color"> in sync. The icon pair is
+ * CSS-driven off data-theme, so it needs no JS to show the right state.
+ */
+interface Props {
+  /** Localized accessible name; callers pass ui.themeToggle for their lang. */
+  label?: string;
+}
+const { label = "Toggle color theme" } = Astro.props;
+---
+
+<button
+  id="theme-toggle"
+  type="button"
+  class="flex items-center justify-center p-2 text-text-secondary hover:text-text-primary transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:p-[14px]"
+  aria-label={label}
+>
+  <!-- Sun icon (shown in dark mode) -->
+  <svg
+    class="w-4 h-4 hidden dark-icon"
+    fill="none"
+    stroke="currentColor"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-width="2"
+      d="M12 3v1m0 16v1m8.66-13.66l-.71.71M4.05 19.95l-.71.71M21 12h-1M4 12H3m16.66 7.66l-.71-.71M4.05 4.05l-.71-.71M16 12a4 4 0 11-8 0 4 4 0 018 0z"
+    ></path>
+  </svg>
+  <!-- Moon icon (shown in light mode) -->
+  <svg
+    class="w-4 h-4 hidden light-icon"
+    fill="none"
+    stroke="currentColor"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-width="2"
+      d="M20.354 15.354A9 9 0 018.646 3.646 9.005 9.005 0 0012 21a9.005 9.005 0 008.354-5.646z"
+    ></path>
+  </svg>
+</button>
+
+<style>
+  html[data-theme="dark"] .dark-icon {
+    display: block;
+  }
+  html:not([data-theme="dark"]) .light-icon {
+    display: block;
+  }
+</style>
+
+<script>
+  import { THEME_COLOR } from "../scripts/theme";
+
+  document.addEventListener("astro:page-load", () => {
+    const btn = document.getElementById("theme-toggle");
+    if (btn) {
+      btn.addEventListener("click", () => {
+        const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+        const next = isDark ? "light" : "dark";
+        if (next === "dark") document.documentElement.setAttribute("data-theme", "dark");
+        else document.documentElement.removeAttribute("data-theme");
+        localStorage.setItem("theme", next);
+        document
+          .querySelector('meta[name="theme-color"]')
+          ?.setAttribute("content", THEME_COLOR[next]);
+      });
+    }
+  });
+</script>

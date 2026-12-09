@@ -1,0 +1,100 @@
+<!--
+  predict atmospheric background, same two-layer pattern as WAIFM's
+  Background.astro. Both layers decorative (aria-hidden, pointer-events: none,
+  negative z-index behind all content):
+
+  1. A thin structural grid across the whole viewport at very low opacity,
+     tinted via --color-grid-line and faded out toward the bottom.
+  2. A sparse red stepped "price curve" with hourly nodes anchored to the
+     lower region, on the accent token. Static — no animation, so no
+     reduced-motion handling is needed.
+
+  Fixed positioning: the backdrop stays put while content scrolls over it.
+-->
+<div class="predict-bg" aria-hidden="true">
+  <div class="predict-grid"></div>
+  <svg
+    class="predict-curve"
+    viewBox="0 0 1440 720"
+    preserveAspectRatio="xMidYMax slice"
+    overflow="visible"
+  >
+    <!-- Edges first so nodes paint on top: a day of hourly price steps -->
+    <polyline
+      class="edge"
+      fill="none"
+      stroke-width="0.7"
+      opacity="0.14"
+      points="0,560 120,560 120,600 260,600 260,520 400,520 400,470 540,470 540,540 700,540 700,610 860,610 860,500 1000,500 1000,430 1160,430 1160,480 1300,480 1300,400 1440,400"
+    ></polyline>
+    <polyline
+      class="edge"
+      fill="none"
+      stroke-width="0.5"
+      opacity="0.08"
+      points="0,660 160,660 160,630 340,630 340,690 520,690 520,650 720,650 720,700 920,700 920,640 1120,640 1120,670 1440,670"
+    ></polyline>
+
+    <circle cx="120" cy="600" r="2.6" class="node" opacity="0.22"></circle>
+    <circle cx="260" cy="520" r="3" class="node" opacity="0.26"></circle>
+    <circle cx="400" cy="470" r="2.4" class="node" opacity="0.2"></circle>
+    <circle cx="540" cy="540" r="2.8" class="node" opacity="0.24"></circle>
+    <circle cx="700" cy="610" r="2.2" class="node" opacity="0.18"></circle>
+    <circle cx="860" cy="500" r="2.6" class="node" opacity="0.22"></circle>
+    <circle cx="1000" cy="430" r="3.2" class="node" opacity="0.28"></circle>
+    <circle cx="1160" cy="480" r="2.2" class="node" opacity="0.16"></circle>
+    <circle cx="1300" cy="400" r="2.8" class="node" opacity="0.2"></circle>
+    <circle cx="340" cy="630" r="1.8" class="node" opacity="0.1"></circle>
+    <circle cx="720" cy="700" r="2" class="node" opacity="0.12"></circle>
+    <circle cx="1120" cy="640" r="1.8" class="node" opacity="0.1"></circle>
+  </svg>
+</div>
+
+<style>
+  .predict-bg {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  /*
+   * Thin grid via layered 1px gradients on the derived --color-grid-line
+   * token. Masked so it is strongest at the top and dissolves into the
+   * curve region at the bottom.
+   */
+  .predict-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, var(--color-grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--color-grid-line) 1px, transparent 1px);
+    background-size: 6rem 6rem;
+    mask-image: linear-gradient(to bottom, black 30%, transparent 85%);
+  }
+
+  .predict-curve {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    width: 100%;
+    height: min(60vh, 45rem);
+    /* Dark-on-light reads much stronger than light-on-dark at the same
+       per-element opacities, so the whole layer is dimmed on light. */
+    opacity: 0.5;
+  }
+
+  html[data-theme="dark"] .predict-curve {
+    opacity: 1;
+  }
+
+  /* Curve stays on the palette token, not a baked-in hex. */
+  .node {
+    fill: var(--color-accent);
+  }
+
+  .edge {
+    stroke: var(--color-accent);
+  }
+</style>
