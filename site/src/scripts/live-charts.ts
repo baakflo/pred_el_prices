@@ -245,7 +245,8 @@ const EXTRA = {
     fanTable: "Day-ahead price forecast percentiles in euro per megawatt hour",
     median: "median",
     rangeWord: "range",
-    models: { mix: "mix", nets: "networks", t0: "t0" },
+    // the nets block carries the published forecast (networks, then their mix, now t0)
+    models: { mix: "mix", nets: "forecast", t0: "t0" },
     modelsAria: "Model shown",
     noModelDay: "no {m} forecast for this day",
     histAriaModel:
@@ -360,7 +361,7 @@ const EXTRA = {
     fanTable: "Perzentile der Day-Ahead-Preisprognose in Euro pro Megawattstunde",
     median: "Median",
     rangeWord: "Spanne",
-    models: { mix: "Mix", nets: "Netze", t0: "t0" },
+    models: { mix: "Mix", nets: "Prognose", t0: "t0" },
     modelsAria: "Gezeigtes Modell",
     noModelDay: "keine {m}-Prognose für diesen Tag",
     histAriaModel:

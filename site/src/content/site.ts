@@ -17,7 +17,7 @@ export const content = {
     meta: {
       title: "predict · day-ahead price forecast",
       description:
-        "Probabilistic day-ahead electricity price forecasts for DE-LU: price ranges for every hour and quarter-hour from 24 neural networks and a time-series foundation model, published daily before the auction closes.",
+        "Probabilistic day-ahead electricity price forecasts for DE-LU: price ranges for every hour from a time-series foundation model fine-tuned for this market, published daily before the auction closes.",
       ogLocale: "en_US",
     },
     /* One plain line saying what the chart shows. The chart carries the rest. */
@@ -39,26 +39,25 @@ export const content = {
      * PRICE_BOUNDS), experiments/qnn_de.py (fuel_cost), models/qh_shape.py.
      */
     netsModel: {
-      lede: "24 neural networks of two kinds forecast 99 percentiles per hour, live since 27 September 2026. Next to them runs t0-beta, a pretrained time-series model, fine-tuned for this market. The headline forecast is the mix of both.",
+      lede: "The forecast comes from t0-beta, a pretrained time-series model fine-tuned for this market. It needs no fuel prices. Earlier days in the record come from 24 neural networks of two kinds and later from their mix with t0. The first two tabs describe the networks.",
       tabsAria: "Model",
       tabs: { quantile: "Quantile network", jsu: "JSU network", t0: "t0-beta + mix" },
-      /* Facts: the published mix is "24 networks (12 JSU + 12 quantile,
-         recalibrated) + fine-tuned t0-beta" (production/site.py); the
-         fine-tuned weights are the t0-all release of the code repo. Named
+      /* Facts: the published model is "t0-beta fine-tuned without fuel
+         prices ... recalibrated" (production/site.py T0FT_LABEL); the
+         fine-tuned weights are the t0-nofuel release of the code repo. Named
          as a third-party model; no endorsement implied. */
       t0: {
         title: "t0-beta",
         points: [
           "A time-series foundation model by The Forecasting Company, released under the Apache-2.0 licence.",
           "Fine-tuned on German day-ahead prices. The fine-tuned weights are public on GitHub.",
-          "Output: 21 percentile levels per hour, placed on the same 99-level grid as the networks.",
-          "Scored on the same days and hours as the networks.",
+          "Inputs: load, own wind and solar forecasts, neighbours' load, holidays and weekdays. No fuel prices.",
+          "Output: 21 percentile levels per hour on a 99-level grid, recalibrated on the last 365 days. Quarter-hours repeat their hour.",
         ],
         mixTitle: "The mix",
         mixPoints: [
-          "Averages the networks' and t0's percentiles level by level, with equal weight.",
-          "When both are available, the mix is the headline forecast. Otherwise the networks are.",
-          "A switch under the chart shows the mix, the networks or t0, each with its own ranges.",
+          "Averaged the networks' and t0's percentiles level by level, with equal weight.",
+          "It was the headline forecast from 12 November 2026 until t0 took over alone.",
         ],
         learNote:
           "LEAR, the linear model that made the forecast until 26 September 2026, still runs in the background as a fallback.",
@@ -241,7 +240,7 @@ export const content = {
     meta: {
       title: "predict · Day-Ahead-Preisprognose",
       description:
-        "Probabilistische Day-Ahead-Strompreisprognosen für DE-LU: Preisspannen für jede Stunde und Viertelstunde aus 24 neuronalen Netzen und einem Zeitreihen-Foundation-Model, täglich vor Auktionsschluss veröffentlicht.",
+        "Probabilistische Day-Ahead-Strompreisprognosen für DE-LU: Preisspannen für jede Stunde aus einem Zeitreihen-Foundation-Model, nachtrainiert für diesen Markt, täglich vor Auktionsschluss veröffentlicht.",
       ogLocale: "de_DE",
     },
     hero: {
@@ -257,7 +256,7 @@ export const content = {
       },
     },
     netsModel: {
-      lede: "24 neuronale Netze zweier Bauarten liefern pro Stunde 99 Perzentile, live seit dem 27. September 2026. Daneben läuft t0-beta, ein vortrainiertes Zeitreihenmodell, nachtrainiert für diesen Markt. Die Hauptprognose ist der Mix aus beiden.",
+      lede: "Die Prognose kommt von t0-beta, einem vortrainierten Zeitreihenmodell, nachtrainiert für diesen Markt. Es braucht keine Brennstoffpreise. Frühere Tage stammen von 24 neuronalen Netzen zweier Bauarten und später von ihrem Mix mit t0. Die ersten beiden Reiter beschreiben die Netze.",
       tabsAria: "Modell",
       tabs: { quantile: "Quantil-Netz", jsu: "JSU-Netz", t0: "t0-beta + Mix" },
       t0: {
@@ -265,14 +264,13 @@ export const content = {
         points: [
           "Ein Zeitreihen-Foundation-Model von The Forecasting Company, veröffentlicht unter der Apache-2.0-Lizenz.",
           "Nachtrainiert auf deutsche Day-Ahead-Preise. Die nachtrainierten Gewichte sind auf GitHub öffentlich.",
-          "Ausgabe: 21 Perzentilstufen pro Stunde, auf dasselbe 99-Stufen-Raster gelegt wie bei den Netzen.",
-          "Bewertet an denselben Tagen und Stunden wie die Netze.",
+          "Eingaben: Last, eigene Wind- und Solarprognose, Last der Nachbarländer, Feiertage und Wochentage. Keine Brennstoffpreise.",
+          "Ausgabe: 21 Perzentilstufen pro Stunde auf einem 99-Stufen-Raster, kalibriert auf den letzten 365 Tagen. Viertelstunden wiederholen ihre Stunde.",
         ],
         mixTitle: "Der Mix",
         mixPoints: [
-          "Mittelt die Perzentile der Netze und von t0 Stufe für Stufe, mit gleichem Gewicht.",
-          "Liegen beide vor, ist der Mix die Hauptprognose, sonst sind es die Netze.",
-          "Ein Umschalter unter dem Diagramm zeigt den Mix, die Netze oder t0, jeweils mit eigenen Spannen.",
+          "Mittelte die Perzentile der Netze und von t0 Stufe für Stufe, mit gleichem Gewicht.",
+          "Er war vom 12. November 2026 an die Hauptprognose, bis t0 allein übernahm.",
         ],
         learNote:
           "LEAR, das lineare Modell, das die Prognose bis zum 26. September 2026 erstellt hat, läuft im Hintergrund als Rückfallebene weiter.",
@@ -493,8 +491,8 @@ export const vizLabels: Record<Lang, Record<string, string>> = {
     pipeSrc1b: "DE + neighbours",
     pipeSrc2a: "weather",
     pipeSrc2b: "ECMWF ensemble",
-    pipeSrc3a: "fuels · CO₂",
-    pipeSrc3b: "TTF gas · EUA",
+    pipeSrc3a: "calendar",
+    pipeSrc3b: "holidays · weekdays",
     pipeMerge: "one hourly table",
     pipeSurrName: "own models",
     pipeSurrRes: "wind · solar",
@@ -504,20 +502,20 @@ export const vizLabels: Record<Lang, Record<string, string>> = {
     pipeLate1: "official renewables forecast",
     pipeLate2: "18:00, 6 h after the gate",
     pipeActual: "actual from 12:45",
-    pipeModelName: "networks + t0",
-    pipeModelMeta1: "24 networks · t0-beta",
-    pipeModelMeta2: "mixed 50 : 50",
+    pipeModelName: "t0-beta",
+    pipeModelMeta1: "fine-tuned for DE-LU",
+    pipeModelMeta2: "recalibrated daily",
     pipeOutName: "hourly + 15-min ranges",
     pipeOutMeta: "published before the auction",
     pipeStage1Title: "Data arrives",
     pipeStage1Detail:
-      "Prices (ENTSO-E, gaps filled from SMARD), official load forecasts for Germany and its neighbours, TTF gas and EUA carbon settlements. Two in-house models turn the ECMWF ensemble into wind, solar and demand forecasts. All stored hourly in UTC.",
+      "Prices (ENTSO-E, gaps filled from SMARD) and official load forecasts for Germany and its neighbours. Two in-house models turn the ECMWF ensemble into wind, solar and demand forecasts. All stored hourly in UTC.",
     pipeStage2Title: "Forecast published",
     pipeStage2Detail:
-      "The networks and t0 publish price ranges for every hour and quarter-hour of tomorrow while the auction is still open. Their equal-weight mix is the headline forecast.",
+      "t0-beta publishes price ranges for every hour of tomorrow while the auction is still open. Quarter-hours repeat their hour.",
     pipeStage3Title: "Gate closes",
     pipeStage3Detail:
-      "Every input must be known by 12:00 on the day before delivery; tests enforce this. Fuel prices therefore enter with a two-day lag.",
+      "Every input must be known by 12:00 on the day before delivery; tests enforce this.",
     pipeStage4Title: "Prices are set",
     pipeStage4Detail:
       "The auction clears and the actual prices appear (blue curve). They are only used to score the forecast.",
@@ -566,8 +564,8 @@ export const vizLabels: Record<Lang, Record<string, string>> = {
     pipeSrc1b: "DE + Nachbarn",
     pipeSrc2a: "Wetter",
     pipeSrc2b: "ECMWF-Ensemble",
-    pipeSrc3a: "Brennstoffe · CO₂",
-    pipeSrc3b: "TTF-Gas · EUA",
+    pipeSrc3a: "Kalender",
+    pipeSrc3b: "Feiertage · Wochentage",
     pipeMerge: "eine Stundentabelle",
     pipeSurrName: "eigene Modelle",
     pipeSurrRes: "Wind · Solar",
@@ -577,20 +575,20 @@ export const vizLabels: Record<Lang, Record<string, string>> = {
     pipeLate1: "offizielle EE-Prognose",
     pipeLate2: "18:00, 6 h nach Auktionsschluss",
     pipeActual: "Ist-Preis ab 12:45",
-    pipeModelName: "Netze + t0",
-    pipeModelMeta1: "24 Netze · t0-beta",
-    pipeModelMeta2: "50 : 50 gemischt",
+    pipeModelName: "t0-beta",
+    pipeModelMeta1: "nachtrainiert für DE-LU",
+    pipeModelMeta2: "täglich kalibriert",
     pipeOutName: "Spannen · 1 h + 15 Min.",
     pipeOutMeta: "veröffentlicht vor Auktionsschluss",
     pipeStage1Title: "Daten treffen ein",
     pipeStage1Detail:
-      "Preise (ENTSO-E, Lücken aus SMARD), offizielle Lastprognosen für Deutschland und die Nachbarn, Settlementpreise für TTF-Gas und EUA. Zwei eigene Modelle machen aus dem ECMWF-Ensemble Wind-, Solar- und Lastprognosen. Alles stündlich in UTC gespeichert.",
+      "Preise (ENTSO-E, Lücken aus SMARD) und offizielle Lastprognosen für Deutschland und die Nachbarn. Zwei eigene Modelle machen aus dem ECMWF-Ensemble Wind-, Solar- und Lastprognosen. Alles stündlich in UTC gespeichert.",
     pipeStage2Title: "Prognose veröffentlicht",
     pipeStage2Detail:
-      "Die Netze und t0 veröffentlichen Preisspannen für jede Stunde und Viertelstunde von morgen, solange die Auktion noch läuft. Ihr gleich gewichteter Mix ist die Hauptprognose.",
+      "t0-beta veröffentlicht Preisspannen für jede Stunde von morgen, solange die Auktion noch läuft. Viertelstunden wiederholen ihre Stunde.",
     pipeStage3Title: "Auktionsschluss",
     pipeStage3Detail:
-      "Jede Eingabe muss bis 12:00 am Vortag der Lieferung bekannt sein, Tests prüfen das. Brennstoffpreise gehen deshalb mit zwei Tagen Verzögerung ein.",
+      "Jede Eingabe muss bis 12:00 am Vortag der Lieferung bekannt sein, Tests prüfen das.",
     pipeStage4Title: "Preise stehen fest",
     pipeStage4Detail:
       "Die Auktion ist abgeschlossen, die Preise stehen fest (blaue Kurve). Sie dienen nur der Bewertung.",
