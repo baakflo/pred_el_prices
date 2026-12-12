@@ -1,5 +1,10 @@
 # Production v2: networks + 15-minute layer (go-live 2026-10-01)
 
+**Current state:** the published forecast is the fine-tuned t0 alone, without fuel
+prices (last section, "Published: the fine-tuned t0 alone"). The networks and the
+mixes below no longer run in the daily flow; their sections describe the days they
+published and the code that stays in the repo.
+
 Design note shared by the forecast pipeline and the website rebuild. Decisions
 from the Phase 2 roadmap (see `pred_el_prices_project_plan.md`): 12 JSU + 12
 quantile-head networks, Vincentized, rolling PIT recalibration, clipped to SDAC
@@ -14,36 +19,19 @@ bounds; 15-minute percentiles = hourly percentiles + one median shape
 | DE load forecast (hourly + native 15 min) | ENTSO-E 6.1(b), pre-gate | fetched daily |
 | DE wind/solar | own RES forecast (`daily_forecast.own_res_forecast`), never the TSO's 18:00 forecast | computed daily |
 | Neighbour load forecasts FR NL BE AT PL CZ CH DK1 DK2 (sum) | ENTSO-E 6.1(b), pre-gate | fetched daily |
-| TTF gas, EUA proxy (settlements lagged 2 days) | Yahoo proxies (`pipeline/fuels.py`) | fetched daily; cache kept private (see below) |
+| TTF gas, EUA proxy (settlements lagged 2 days) | Yahoo proxies (`pipeline/fuels.py`) | no longer fetched; the networks needed them |
 
-### Fuel prices: fetched from Yahoo, never published
+### Fuel prices
 
-Yahoo Finance forbids redistributing its data ("You must not redistribute
-information displayed on or provided by Yahoo Finance"). The rules that follow
-from that:
-
-- **Where the cache lives.** `fuels_daily/` in the private repo
-  `pred_el_prices_benchmarks`. Nowhere else.
-- **How the workflows use it.** `publish-forecast.yml` and `train-nets.yml`
-  copy it into `archive_repo/site-state/cache/fuels_daily/`, where the code
-  expects it. The forecast workflow copies the refreshed cache back and pushes
-  it to the private repo. Training only reads it.
-- **What keeps it out of the public repo.** The archive repo ignores the folder
-  (`.gitignore`), and the "Push state" step fails if the folder is ever staged.
-- **Logs.** The nets log records `fuel_ok` (both inputs usable), not the values.
-  No public file may carry fuel values: not the logs, not the site data.
-- **If the private copy is missing.** The run warns and rebuilds the series
-  from Yahoo. If Yahoo also fails, the cache is empty: the networks and t0-all
-  each fail their step with a warning and LEAR publishes alone.
-- **If only EUA is missing.** t0-all drops out. The networks run with EUA set
-  to 0, which lowers their fuel-cost scale by about 15 %. The log shows
-  `fuel_ok` false.
-- **Coal.** `MTF=F` stopped updating in 2025-12. No model uses it.
+The daily flow fetches no fuel prices: the published model needs none. The
+networks did; `pipeline/fuels.py` and the cache layout stay for research, and
+yfinance is no longer a dependency. Fuel values are never published: not in the
+logs, not in the site data.
 
 ## Jobs
 
-- **Weekly train** (`train-nets.yml`, public repo, GitHub-hosted runner; Saturday
-  18:30 UTC): build the dataset in memory from the state caches, fit 12 JSU +
+- **Weekly train** (`train-nets.yml`, off: runs only with the repository variable
+  `PEP_TRAIN_NETS` = `true`; it was Saturday 18:30 UTC): build the dataset in memory from the state caches, fit 12 JSU +
   12 quantile networks on the trailing 1460-day window ending 2 days before the
   coming Monday (same convention as the backtests), persist a model bundle
   (weights + both scalers + config + training window) as a release asset
@@ -326,6 +314,38 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
   variant or both); the forecast, the equal mix and the site JSON are unaffected. Not on
   the site, not a `--primary` choice. Runtime ~1–2 s per run (history 0.5 s on the real
   seed, M1 0.3 s, M3 0.1 s).
+
+## Published: the fine-tuned t0 alone (from `PEP_T0FT_FROM`)
+
+- **Model**: t0-beta fine-tuned on 11 covariate rows without fuel prices (rl, hol, load,
+  wind_on, wind_off, solar, sat, sun, mon, bridge, nb_sum; run `s4_NOFUEL_full_lr3e-6`,
+  training days through 2025-03-31, seed 20261103, best step 2200), code
+  `production/t0_all_shadow.py`. The rows are built as for the 13-row fine-tune, without
+  ttf and eua.
+- **Weights**: release `t0-nofuel`, asset `t0_nofuel.pt` (1,022,556,235 bytes, sha256
+  `245ab15f196f4c93e655afbaae726a14bc2c095f324a7947ee963c1ff1f2c7f4`), made by
+  `pep export-t0-checkpoint` from the run's `best.pt`. The workflow checks the sha256 after
+  the download and drops a file that fails; `load_model` checks it again, plus the rows
+  and the base revision.
+- **Runs**: every forecast slot, both editions, with or without the networks. Evening:
+  DE load from LEAR's surrogate, neighbour load from `nets.neighbour_load_surrogate` (no
+  network bundle needed), flagged. A pre-gate morning retry reruns it when no morning rows
+  of it stand. Log: `site-state/site/t0_nofuel_log/YYYY-MM.parquet`, raw 21 levels, column
+  `checkpoint` = the run name.
+- **Recalibration**: as the zero-shot t0 (`T0Calibration`), on its own history: the seed
+  `site-state/site/t0ft_pit_seed.parquet` (the run's out-of-sample forecasts,
+  2025-09-01..2026-09-24, 384 days, `pep seed-t0-pit --quantiles
+  t0ft_s4_NOFUEL_full_lr3e-6.parquet --before 2026-09-25`) plus its log, which wins. Days
+  <= D-2 in the trailing 365 days; raw below 28 PIT days.
+- **Site** (`--t0ft-from YYYY-MM-DD`, workflow variable `PEP_T0FT_FROM`, needs
+  `--site-models nets`): from the cut-over day the `nets` block carries the fine-tuned t0
+  on the 99-level grid, recalibrated, with `model` "t0-beta fine-tuned without fuel
+  prices, 21 levels on the 99-level grid, recalibrated", `flat_quarters: true` (quarters
+  repeat the hour), `t0_recal_days` and `t0_uncalibrated` when raw. No `trained_through`.
+  Earlier days keep what was published for them (`--primary mix --mix-from 2026-11-12`
+  still applies to them). A day from the cut-over on without its rows (weights missing or
+  the step failed) keeps whatever block it had, which is none once the networks no longer
+  run: the site then shows LEAR for that day.
 
 ## Website (live; source in `site/`)
 

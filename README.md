@@ -12,15 +12,17 @@ the same afternoon, and every day is scored.
 
 ## What is published
 
-The published forecast is an equal-weight mix of two models, over 99 quantile
-levels:
+The published forecast comes from one model: **t0-beta**, a time-series
+foundation model by The Forecasting Company, fine-tuned here on German price
+data. Its inputs are load, own wind and solar forecasts, the neighbours' load
+and the calendar. It needs no fuel prices. Its 21 quantile levels per hour are
+placed on a 99-level grid and recalibrated every day on the last 365 days.
+Quarter-hours repeat their hour. The weights are in the
+[t0-nofuel release](https://github.com/baakflo/pred_el_prices/releases/tag/t0-nofuel).
 
-- **24 neural networks**: 12 quantile networks and 12 JSU networks, which
-  predict the parameters of a Johnson SU distribution. They are retrained
-  every week on the last four years and recalibrated every day.
-- **A fine-tuned t0-beta**, a time-series foundation model by The Forecasting
-  Company, fine-tuned here on German price data. The weights and a short
-  write-up are in the [t0-all release](https://github.com/baakflo/pred_el_prices/releases/tag/t0-all).
+Earlier days in the record were published by 24 neural networks (12 quantile
+and 12 JSU networks) and then by their equal-weight mix with an earlier
+fine-tune of t0. The network code stays in the repo.
 
 A linear model (LEAR, Lago et al. 2021) runs alongside as the benchmark and as
 the fallback.
@@ -41,7 +43,6 @@ GitHub Actions workflows do everything, started by an external scheduler:
 2. 09:15 UTC: forecast tomorrow. A retry follows at 09:50.
 3. After the auction: fetch the results and score the day.
 4. 21:35 UTC: a first forecast for the day after tomorrow.
-5. Saturday evening: retrain the networks.
 
 Every forecast run ends by building and deploying the website.
 [docs/architecture.md](docs/architecture.md) has the full timeline and the
@@ -123,7 +124,6 @@ and put the key in `~/.config/pred_el_prices/.env` as `ENTSOE_API_KEY=...`.
 uv run pep fetch-entsoe      # prices, load and renewables forecasts (resumable, slow the first time)
 uv run pep fetch-smard       # SMARD cross-check series (no key)
 uv run pep fetch-capacity    # installed wind and solar capacity
-uv run pep fetch-fuels       # daily gas and carbon price proxies
 uv run pep build-dataset     # the hourly feature and target table
 uv run pep run lear-de       # rolling LEAR backtest, results land in runs/
 uv run pep report-qa         # data QA page in reports/data_qa/
@@ -139,8 +139,7 @@ repo, as the workflow does.
 
 ```
 git clone --depth 1 https://github.com/baakflo/pred_el_prices_weather_archive.git state
-gh release download models-latest --pattern nets.pt --dir models
-gh release download t0-all --pattern t0_all.pt --dir models
+gh release download t0-nofuel --pattern t0_nofuel.pt --dir models
 
 uv run --extra nn --extra t0 pep forecast \
   --cache-dir state/site-state/cache \
@@ -148,9 +147,12 @@ uv run --extra nn --extra t0 pep forecast \
   --archive-dir state \
   --out state/site-state/site \
   --site-models nets --primary mix --mix-from 2026-11-12 \
-  --nets-bundle models/nets.pt \
-  --t0-all-checkpoint models/t0_all.pt
+  --t0ft-from 2026-12-13 \
+  --t0-all-checkpoint models/t0_nofuel.pt
 ```
+
+`--t0ft-from` is the first delivery day published by t0 alone. Earlier days
+keep what was published for them.
 
 The run updates the caches, forecasts tomorrow and writes the site files to
 `state/site-state/site/`. If the state already holds today's forecast, it does
@@ -170,7 +172,6 @@ The code is MIT ([LICENSE](LICENSE)). The data comes from third parties.
 | [SMARD](https://www.smard.de) (Bundesnetzagentur) | cross-check and gap filling for prices, load and renewables | CC BY 4.0 |
 | [energy-charts.info](https://energy-charts.info) (Fraunhofer ISE) | installed capacity | CC BY 4.0 |
 | [PEGELONLINE](https://www.pegelonline.wsv.de) (WSV) | Rhine level at Kaub, archived for later studies | DL-DE-BY-2.0 |
-| Yahoo Finance | daily gas (TTF) and carbon (EUA) price proxies | not redistributable; kept in a private cache, fetch your own with `pep fetch-fuels` |
 | [t0-beta](https://huggingface.co/theforecastingcompany/t0-beta) (The Forecasting Company) | base weights of the fine-tuned model | Apache 2.0 |
 
 The archive repo carries the attribution for each dataset it redistributes.
