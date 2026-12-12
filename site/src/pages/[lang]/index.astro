@@ -9,6 +9,7 @@
  */
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import NetDiagram from "../../components/NetDiagram.astro";
+import T0Diagram from "../../components/T0Diagram.astro";
 import { content, languages, siteConfig, type Lang } from "../../content/site";
 
 export function getStaticPaths() {
@@ -176,26 +177,59 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
     </header>
     <!--
       Model explainer: three tabs (CSS radios, zero JS — the receipts'
-      pattern) — the two network kinds, each with a simple diagram, and
-      t0-beta with the mix of both. The shared parts (inputs, the steps
-      from 24 networks to one forecast) sit inside both network tabs. The
-      former LEAR tab (weight-matrix figure, scripts/model-arch.ts) is no
-      longer mounted; LEAR stays in the research table below.
+      pattern). First the live model, the fine-tuned t0, with its diagram;
+      then the two network kinds that made the forecast until 12 December
+      2026, each with a simple diagram and an "earlier model" note. The
+      networks' shared parts (inputs, the steps from 24 networks to one
+      forecast) sit inside both network tabs. The former LEAR tab
+      (weight-matrix figure, scripts/model-arch.ts) is no longer mounted;
+      LEAR stays in the research table below.
     -->
     <div class="nm animate-on-scroll">
       <p class="nm-lede">{netsModel.lede}</p>
       <div class="nm-tabs">
-        <input type="radio" name="nm-tab" id="nm-t-q" checked />
+        <input type="radio" name="nm-tab" id="nm-t-t" checked />
+        <input type="radio" name="nm-tab" id="nm-t-q" />
         <input type="radio" name="nm-tab" id="nm-t-j" />
-        <input type="radio" name="nm-tab" id="nm-t-t" />
         <div class="nm-tab-row" role="group" aria-label={netsModel.tabsAria}>
+          <label for="nm-t-t">{netsModel.tabs.t0}</label>
           <label for="nm-t-q">{netsModel.tabs.quantile}</label>
           <label for="nm-t-j">{netsModel.tabs.jsu}</label>
-          <label for="nm-t-t">{netsModel.tabs.t0}</label>
+        </div>
+        <div class="nm-panel nm-p-t">
+          <div class="nm-grid">
+            <T0Diagram labels={netsModel.t0.diagram} />
+            <ul class="nm-points">
+              {netsModel.t0.points.map((p) => (
+                <li>{p}</li>
+              ))}
+            </ul>
+          </div>
+          <div class="nm-grid nm-grid-2">
+            <div>
+              <h4 class="nm-sub">{netsModel.inputsTitle}</h4>
+              <ul class="nm-points nm-inputs">
+                {netsModel.t0.inputs.map((p) => (
+                  <li>{p}</li>
+                ))}
+              </ul>
+              <p class="nm-text">{netsModel.t0.inputsNote}</p>
+            </div>
+            <div>
+              <h4 class="nm-sub">{netsModel.t0.stepsTitle}</h4>
+              <ol class="nm-steps">
+                {netsModel.t0.steps.map((p) => (
+                  <li>{p}</li>
+                ))}
+              </ol>
+            </div>
+          </div>
+          <p class="nm-text nm-lear-note">{netsModel.t0.learNote}</p>
         </div>
         {
           (["quantile", "jsu"] as const).map((k) => (
             <div class={`nm-panel nm-p-${k === "quantile" ? "q" : "j"}`}>
+              <p class="nm-text nm-earlier">{netsModel.earlier}</p>
               <div class="nm-grid">
                 <NetDiagram
                   head={k}
@@ -233,27 +267,6 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
             </div>
           ))
         }
-        <div class="nm-panel nm-p-t">
-          <div class="nm-grid nm-grid-2 nm-grid-t0">
-            <div>
-              <h4 class="nm-sub">{netsModel.t0.title}</h4>
-              <ul class="nm-points">
-                {netsModel.t0.points.map((p) => (
-                  <li>{p}</li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h4 class="nm-sub">{netsModel.t0.mixTitle}</h4>
-              <ul class="nm-points">
-                {netsModel.t0.mixPoints.map((p) => (
-                  <li>{p}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-          <p class="nm-text nm-lear-note">{netsModel.t0.learNote}</p>
-        </div>
       </div>
     </div>
 
@@ -363,9 +376,11 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
       display: block;
     }
 
-    /* the t0 tab has no diagram: its two text columns start the panel */
-    .nm-grid-t0 {
-      margin-top: 0.5rem;
+    /* the network tabs open with the note that they are the earlier model */
+    .nm-earlier {
+      margin-top: 0;
+      padding-left: 0.75rem;
+      border-left: 2px solid var(--color-border);
     }
 
     .nm-lear-note {

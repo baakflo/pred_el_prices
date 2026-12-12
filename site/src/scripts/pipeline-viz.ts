@@ -2,8 +2,8 @@
  * #pipeline-root — the pipeline as a replay of one forecast day (D−1)
  * instead of a static flowchart. Five chronological beats on one SVG
  * stage: (1) morning — three source streams converge into the hourly
- * table; (2) late morning — the networks turn it into tomorrow's stepped price
- * curve, published while the auction is open; (3) 12:00 — the gate wall
+ * table; (2) late morning — the fine-tuned t0, then its recalibration, turn it
+ * into tomorrow's stepped price curve, published while the auction is open; (3) 12:00 — the gate wall
  * closes like jaws around the band that already passed; (4) 12:45 — the
  * auction clears and the ACTUAL price draws in blue over the forecast,
  * deliberately delayed: the answer exists only after we committed;
@@ -38,9 +38,10 @@ const VB_H = 300;
 
 /* Source streams: vertical anchor, stroke width (≈ data volume), palette,
    a small icon (24-box path(s), drawn scaled next to the label), and the
-   explicit stream path. Prices and fuels run flat past the model card and
-   only then swoop into the merge; the weather stops AT the card — raw
-   weather never reaches the table, its forecasts do. */
+   explicit stream path. Prices and the calendar run flat past the model
+   card and only then swoop into the merge; the weather stops AT the card —
+   raw weather never reaches the table, its forecasts do. No fuel prices:
+   the forecast needs none. */
 const SOURCES = [
   {
     y: 58,
@@ -65,14 +66,11 @@ const SOURCES = [
   {
     y: 242,
     w: 2.5,
-    c: "--pl-fuel",
+    c: "--pl-calendar",
     a: "pipeSrc3a",
     b: "pipeSrc3b",
-    // flame, outer tongue + inner core
-    ic: [
-      "M12 3 C 15.5 8, 18 10.5, 18 14.5 A 6 6 0 0 1 6 14.5 C 6 10.5, 8.5 8, 12 3 Z",
-      "M12 10.5 C 13.6 12.5, 14.6 13.4, 14.6 15 A 2.6 2.6 0 0 1 9.4 15 C 9.4 13.4, 10.4 12.5, 12 10.5",
-    ],
+    // calendar sheet: frame, header line, two rings
+    ic: ["M5 6 H 19 V 20 H 5 Z", "M5 10.5 H 19", "M9 3.5 V 8 M15 3.5 V 8"],
     d: "M 150 242 C 300 242, 315 150, 368 150",
   },
 ] as const;
@@ -88,10 +86,9 @@ const CARD = { x: 188, y: 120, w: 112, h: 60 };
 const TREE = "M12 4 v5 M12 9 l-6 8 M12 9 l6 8";
 /* Gate wall with a gap the merged band passes through. */
 const GATE = { x: 456, w: 8, top: 32, gapTop: 126, gapBot: 154, bot: 266 };
-/* The model as a weight matrix — most cells dark, a few lit: LASSO keeps
-   only the weights that survive. Name and meta sit below the glyph. */
+/* The model as a stack of transformer layers (the fine-tuned t0). Name and
+   meta (fine-tuned, then recalibrated) sit below the glyph. */
 const MAT = { cx: 568, cy: 134, cols: 5, rows: 4, cell: 7, gap: 3.5 };
-const MAT_ON = [1, 5, 8, 12, 14, 19];
 const OUT_X0 = 636;
 const OUT_X1 = 752;
 /* Stepped output curve — a plausible daily shape (two peaks, midday dip) —
@@ -290,22 +287,19 @@ export function initPipelineViz(): void {
   c2.appendChild(
     svg("path", { class: "pl-dash pl-fade", d: postD, style: "--d: 0.3s", "stroke-width": "3" }),
   );
-  // the weight matrix, cell by cell — the lit ones are the survivors
+  // the transformer: layer bars stacking up from the bottom
   for (let r = 0; r < MAT.rows; r++) {
-    for (let c = 0; c < MAT.cols; c++) {
-      const i = r * MAT.cols + c;
-      const on = MAT_ON.includes(i);
-      c2.appendChild(
-        svg("rect", {
-          class: `pl-cell pl-fade${on ? " pl-cell-on" : ""}`,
-          style: `--d: ${(0.15 + i * 0.025).toFixed(3)}s`,
-          x: (matL + c * (MAT.cell + MAT.gap)).toFixed(1),
-          y: (matT + r * (MAT.cell + MAT.gap)).toFixed(1),
-          width: String(MAT.cell),
-          height: String(MAT.cell),
-        }),
-      );
-    }
+    c2.appendChild(
+      svg("rect", {
+        class: "pl-cell pl-cell-on pl-fade",
+        style: `--d: ${(0.15 + (MAT.rows - 1 - r) * 0.08).toFixed(3)}s`,
+        x: matL.toFixed(1),
+        y: (matT + r * (MAT.cell + MAT.gap)).toFixed(1),
+        width: matW.toFixed(1),
+        height: String(MAT.cell),
+        rx: "1.5",
+      }),
+    );
   }
   const cx = MAT.cx;
   c2.appendChild(

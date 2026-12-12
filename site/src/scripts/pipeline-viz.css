@@ -15,15 +15,15 @@
 
 #pipeline-root {
   /* stream palette: market data on the house data-blue, weather warm,
-     fuels neutral — the merged band and the gate use theme tokens */
+     calendar neutral — the merged band and the gate use theme tokens */
   --pl-market: var(--color-viz-blue);
   --pl-weather: hsl(28 70% 44%);
-  --pl-fuel: hsl(0 0% 55%);
+  --pl-calendar: hsl(0 0% 55%);
 }
 
 html[data-theme="dark"] #pipeline-root {
   --pl-weather: hsl(28 65% 52%);
-  --pl-fuel: hsl(0 0% 50%);
+  --pl-calendar: hsl(0 0% 50%);
 }
 
 /* narrow screens: the figure scrolls sideways instead of shrinking to mush.
@@ -292,14 +292,14 @@ html[data-theme="dark"] #pipeline-root {
 
 #pipeline-root .pl-late {
   fill: none;
-  stroke: var(--pl-fuel);
+  stroke: var(--pl-calendar);
   stroke-width: 2;
   stroke-dasharray: 5 5;
   opacity: 0.65;
 }
 
 #pipeline-root .pl-late-end {
-  fill: var(--pl-fuel);
+  fill: var(--pl-calendar);
   opacity: 0.8;
 }
 
@@ -343,8 +343,7 @@ html[data-theme="dark"] #pipeline-root {
   opacity: 0.85;
 }
 
-/* the model as a weight matrix — most cells stay dark, the lit ones are
-   the weights LASSO let survive (same story the model section tells) */
+/* the model as a stack of transformer layers (the fine-tuned t0) */
 #pipeline-root .pl-cell {
   fill: var(--color-border);
 }

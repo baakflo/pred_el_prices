@@ -85,6 +85,10 @@ const MODEL_KEYS: ModelKey[] = ["mix", "nets", "t0"];
 /** First delivery day of the per-model MAE comparison: the networks ran
     with a broken fuel input (EUA = 0) before it. */
 const COMPARE_FROM = "2026-10-17";
+/** First delivery day whose `nets` block carries the fine-tuned t0 alone
+    (the producer's --t0ft-from cut-over); earlier days hold the networks
+    or, from 2026-11-12, their mix with t0. */
+const T0FT_FROM = "2026-12-13";
 
 /** One delivery hour or quarter-hour: percentiles `q` at `levels`. */
 interface FanPoint {
@@ -247,6 +251,8 @@ const EXTRA = {
     rangeWord: "range",
     // the nets block carries the published forecast (networks, then their mix, now t0)
     models: { mix: "mix", nets: "forecast", t0: "t0" },
+    // the nets block's name on days from T0FT_FROM on: the fine-tuned t0
+    t0Live: "t0-beta",
     modelsAria: "Model shown",
     noModelDay: "no {m} forecast for this day",
     histAriaModel:
@@ -362,6 +368,7 @@ const EXTRA = {
     median: "Median",
     rangeWord: "Spanne",
     models: { mix: "Mix", nets: "Prognose", t0: "t0" },
+    t0Live: "t0-beta",
     modelsAria: "Gezeigtes Modell",
     noModelDay: "keine {m}-Prognose für diesen Tag",
     histAriaModel:
@@ -910,6 +917,10 @@ export function initLiveSection(): void {
 async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Promise<void> {
   const L = liveLabels[lang];
   const X = EXTRA[lang];
+  /** A model's name on one delivery day: the `nets` block is named t0-beta
+      from the cut-over on, elsewhere the generic key names stand. */
+  const modelName = (k: ModelKey, day: string): string =>
+    k === "nets" && day >= T0FT_FROM ? X.t0Live : X.models[k];
   const locale = lang === "de" ? "de-DE" : "en-GB";
   const fmt2 = new Intl.NumberFormat(locale, {
     minimumFractionDigits: 2,
@@ -1217,6 +1228,8 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       month: "short",
     });
     const parts = [dayFmt.format(utcDay(data.delivery_day)), X.market];
+    // name the model once the published block is the fine-tuned t0
+    if (shown === "nets" && data.delivery_day >= T0FT_FROM) parts.push(modelName(shown, data.delivery_day));
     if (data.generated_utc) {
       const genFmt = new Intl.DateTimeFormat(locale, {
         timeZone: "Europe/Berlin",
@@ -2994,7 +3007,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         base = ms.length
           ? X.dayScores.replace(
               "{list}",
-              ms.map((k) => `${X.models[k]} ${fmt2.format(d[k]!.mae)}`).join(" · "),
+              ms.map((k) => `${modelName(k, d.day)} ${fmt2.format(d[k]!.mae)}`).join(" · "),
             )
           : X.beforeGoLive;
       } else {
@@ -3421,7 +3434,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       const parts = t.order
         .map(
           (m) =>
-            `${X.models[m]} MAE ${fmt2.format(d[m]!.mae)} €/MWh${
+            `${modelName(m, d.day)} MAE ${fmt2.format(d[m]!.mae)} €/MWh${
               t.order.length > 1 && m === head ? ` (${X.headline})` : ""
             }${d[m]!.replay ? ` (${X.replayTag})` : ""}`,
         );
@@ -3463,7 +3476,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
                 const tag = t.order.length > 1 && m === head ? ` · ${X.headline}` : "";
                 tipRow(
                   tip,
-                  `${X.models[m]} MAE ${fmt2.format(d[m]!.mae)} €/MWh${tag}`,
+                  `${modelName(m, d.day)} MAE ${fmt2.format(d[m]!.mae)} €/MWh${tag}`,
                   m === t.bar ? "var(--color-accent)" : undefined,
                   m !== t.bar,
                 );

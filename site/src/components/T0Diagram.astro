@@ -1,0 +1,201 @@
+---
+/*
+ * The fine-tuned t0, drawn simply in NetDiagram's style: five input groups
+ * on the left (past prices, load, own wind and solar, neighbours' load,
+ * calendar flags), cut into patches, a transformer block in the middle, and
+ * the percentile ladder on the right (21 levels, put on the 99-level grid
+ * and recalibrated). Static inline SVG (no JS), 400 wide; colours are theme
+ * tokens, input colours as in NetDiagram. No fuel input.
+ */
+interface Labels {
+  aria: string;
+  inputs: readonly string[]; // 5: prices, load + residual load, own RES, neighbours, calendar
+  patches: string;
+  block: string;
+  blockSub: string;
+  out: string;
+  outSub: string;
+  perHour: string;
+}
+interface Props {
+  labels: Labels;
+}
+const { labels: t } = Astro.props;
+
+const IN_X = 4;
+const IN_W = 116;
+const IN_H = 22;
+const IN_Y0 = 20;
+const IN_GAP = 10;
+const inY = (i: number) => IN_Y0 + i * (IN_H + IN_GAP);
+const inputCls = ["nd-price", "nd-load", "nd-res", "nd-nb", "nd-dow"];
+
+/* patch tokens: three per input row */
+const PATCH_X = [128, 138, 148];
+const PATCH = 7;
+
+/* transformer block with four layer bars */
+const BLK = { x: 176, y: 30, w: 80, h: 124 };
+const BARS = [44, 62, 80, 98];
+const HEAD_X = 290;
+
+/* quantile ladder: 9 drawn levels at their normal-quantile positions */
+const Z = [-2.326, -1.645, -1.282, -0.674, 0, 0.674, 1.282, 1.645, 2.326];
+const ladder = Z.map((z) => 92 - z * 25);
+---
+
+<svg class="nd" viewBox="0 0 400 200" role="img" aria-label={t.aria}>
+  <!-- connections: patches → block → ladder -->
+  <g class="nd-wires">
+    {
+      inputCls.map((_, i) => (
+        <line
+          x1={PATCH_X[2] + PATCH + 2}
+          y1={inY(i) + IN_H / 2}
+          x2={BLK.x}
+          y2={Math.min(BLK.y + BLK.h - 10, Math.max(BLK.y + 10, inY(i) + IN_H / 2))}
+        />
+      ))
+    }
+    {[60, 92, 124].map((y) => <line x1={BLK.x + BLK.w} y1={y} x2={HEAD_X} y2={92} />)}
+  </g>
+
+  <!-- inputs, each cut into patches -->
+  {
+    t.inputs.map((label, i) => (
+      <g class={`nd-in ${inputCls[i]}`}>
+        <rect x={IN_X} y={inY(i)} width={IN_W} height={IN_H} rx="3" />
+        <text x={IN_X + 8} y={inY(i) + 14.5}>{label}</text>
+        {PATCH_X.map((x) => (
+          <rect class="nd-patch" x={x} y={inY(i) + (IN_H - PATCH) / 2} width={PATCH} height={PATCH} rx="1" />
+        ))}
+      </g>
+    ))
+  }
+  <text class="nd-cap nd-small" x={PATCH_X[1] + PATCH / 2} y="194">{t.patches}</text>
+
+  <!-- transformer block -->
+  <rect class="nd-block" x={BLK.x} y={BLK.y} width={BLK.w} height={BLK.h} rx="4" />
+  {BARS.map((y) => <rect class="nd-layer" x={BLK.x + 10} y={y} width={BLK.w - 20} height="9" rx="2" />)}
+  <text class="nd-block-name" x={BLK.x + BLK.w / 2} y="134">{t.block}</text>
+  <text class="nd-cap nd-sub" x={BLK.x + BLK.w / 2} y="174">{t.blockSub}</text>
+
+  <!-- output: percentile ladder -->
+  <g>
+    {
+      ladder.map((y, i) => (
+        <line
+          class={i === 4 ? "nd-q nd-q-med" : "nd-q"}
+          x1={HEAD_X}
+          x2={HEAD_X + (i === 4 ? 64 : 64 - Math.abs(i - 4) * 9)}
+          y1={y}
+          y2={y}
+        />
+      ))
+    }
+    <line class="nd-q-axis" x1={HEAD_X} x2={HEAD_X} y1={ladder[8] - 4} y2={ladder[0] + 4} />
+    <text class="nd-cap" x={HEAD_X + 36} y="170">{t.out}</text>
+    <text class="nd-cap nd-sub" x={HEAD_X + 36} y="182">{t.outSub}</text>
+    <text class="nd-cap nd-sub" x={HEAD_X + 36} y="194">{t.perHour}</text>
+  </g>
+</svg>
+
+<style>
+  .nd {
+    display: block;
+    width: 100%;
+    max-width: 34rem;
+    height: auto;
+    overflow: visible;
+  }
+
+  .nd-wires line {
+    stroke: var(--color-text-secondary);
+    stroke-width: 0.5;
+    opacity: 0.35;
+  }
+
+  .nd-in rect {
+    fill: var(--color-surface);
+    stroke: var(--nd-c);
+    stroke-width: 1.2;
+  }
+
+  .nd-in .nd-patch {
+    fill: var(--nd-c);
+    stroke: none;
+    opacity: 0.55;
+  }
+
+  .nd-in text {
+    font: 8.6px var(--font-mono);
+    fill: var(--color-text-primary);
+  }
+
+  .nd-price {
+    --nd-c: hsl(0 6% 50%);
+  }
+  .nd-load {
+    --nd-c: var(--color-viz-blue);
+  }
+  .nd-res {
+    --nd-c: var(--color-viz-orange);
+  }
+  .nd-nb {
+    --nd-c: var(--color-viz-blue);
+  }
+  .nd-nb rect:not(.nd-patch) {
+    stroke-dasharray: 3 2;
+  }
+  .nd-dow {
+    --nd-c: hsl(0 0% 58%);
+  }
+
+  .nd-block {
+    fill: var(--color-surface);
+    stroke: var(--color-accent);
+    stroke-width: 1.4;
+  }
+
+  .nd-layer {
+    fill: var(--color-accent);
+    opacity: 0.75;
+  }
+
+  .nd-block-name {
+    font: 600 10px var(--font-mono);
+    fill: var(--color-text-primary);
+    text-anchor: middle;
+  }
+
+  .nd-cap {
+    font: 9px var(--font-mono);
+    fill: var(--color-text-secondary);
+    text-anchor: middle;
+    letter-spacing: 0.04em;
+  }
+
+  .nd-sub {
+    font-size: 8px;
+  }
+
+  .nd-small {
+    font-size: 7.5px;
+  }
+
+  .nd-q {
+    stroke: var(--color-fan-inner);
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+
+  .nd-q-med {
+    stroke: var(--color-fan-median);
+  }
+
+  .nd-q-axis {
+    stroke: var(--color-text-secondary);
+    stroke-width: 0.8;
+    opacity: 0.6;
+  }
+</style>
