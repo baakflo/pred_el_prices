@@ -32,11 +32,12 @@ on:
         description: "Cron slot this dispatch mirrors (UTC, e.g. 0915)"
         required: false
         default: ""
-      # The published model. Default mix: the equal-weight nets + t0-all mix, inside the
-      # site's nets block (with PEP_SITE_MODELS unset), from delivery 2026-11-12 on. The
-      # repository variable PEP_PRIMARY overrides the default (cron-job.org dispatches
-      # send only the slot); this input overrides both for one manual run. nets: the
-      # networks alone, as before 2026-11-12.
+      # The published model before the t0-only cut-over (T0FT_FROM below). Default mix:
+      # the equal-weight nets + t0-all mix, inside the site's nets block (with
+      # PEP_SITE_MODELS unset), from delivery 2026-11-12 on; it keeps the days up to the
+      # t0-only cut-over as they were published. The repository variable PEP_PRIMARY
+      # overrides the default (cron-job.org dispatches send only the slot); this input
+      # overrides both for one manual run.
       primary:
         description: "Published model for this run: mix | nets | t0 (empty: vars.PEP_PRIMARY, else mix)"
         required: false
@@ -72,6 +73,12 @@ jobs:
       # primary is nets: earlier days keep their nets blocks. 2026-11-12 = the first
       # evening edition after the t0-all go-live (delivery 11-11 went out as nets).
       MIX_FROM: ${{ vars.PEP_MIX_FROM || '2026-11-12' }}
+      # The t0-only cut-over UTC delivery day (YYYY-MM-DD): from it on the site's nets
+      # block carries the fine-tuned t0 alone (recalibrated, flat quarters). Earlier days
+      # keep their published blocks, and so does any day without rows of the fine-tuned
+      # t0, so it may lie before the first delivery day this workflow forecasts; it must
+      # not lie after it. The networks no longer run.
+      T0FT_FROM: ${{ vars.PEP_T0FT_FROM || '2026-12-13' }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v9.0.0
@@ -88,28 +95,11 @@ jobs:
           "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_weather_archive.git"
           archive_repo
 
-      # The fuel price cache (Yahoo proxies: TTF gas, EUA carbon) lives in the
-      # PRIVATE benchmarks repo: Yahoo Finance data may not be redistributed and
-      # the state repo is public. It is copied into the state checkout, where the
-      # code expects it, and never committed there (the state repo ignores the
-      # folder and "Push state" excludes it). Fail-soft: without the private
-      # copy the forecast rebuilds the series from Yahoo.
-      - name: Fetch fuel cache (private repo)
-        run: |
-          if git clone --depth 1 \
-              "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_benchmarks.git" \
-              private_repo && [ -d private_repo/fuels_daily ]; then
-            rm -rf archive_repo/site-state/cache/fuels_daily
-            cp -r private_repo/fuels_daily archive_repo/site-state/cache/fuels_daily
-          else
-            echo "::warning::no private fuel cache; fuels are rebuilt from Yahoo"
-          fi
-
       - name: Install
         run: uv sync --extra nn --extra t0
 
-      # The t0 shadow forecast (logged to the state repo, both editions) loads
-      # its weights from Hugging Face; a cache miss only costs the download.
+      # The t0-beta base weights come from Hugging Face (the zero-shot shadow and the
+      # base under the fine-tuned weights); a cache miss only costs the download.
       - name: Cache t0 weights
         if: env.SLOT != '1115' && env.SLOT != '1215' && env.SLOT != '1515'
         uses: actions/cache@v4
@@ -118,28 +108,24 @@ jobs:
           # bump with MODEL_REVISION in t0_shadow.py: a hit never re-saves the cache
           key: hf-theforecastingcompany-t0-beta-941e522
 
-      # The weekly network bundle (train-nets.yml). Missing or broken, LEAR
-      # still publishes: the forecast runs without --nets-bundle, or its nets
-      # step fails soft with a warning.
-      - name: Fetch network bundle
-        if: env.SLOT != '1115' && env.SLOT != '1215' && env.SLOT != '1515'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download models-latest --pattern nets.pt --dir models --clobber \
-            || echo "::warning::no network bundle; LEAR publishes alone"
-
-      # The fine-tuned t0, half of the published mix (production/t0_all_shadow.py), ~1 GB
-      # of weights on the t0-all release of this repo (a fine-tune of t0-beta, Apache-2.0).
-      # Every forecast slot, the evening edition included. Missing asset: the nets
-      # publish alone (as before the mix), flagged t0_missing in mix_log/.
+      # The published model (production/t0_all_shadow.py): t0-beta fine-tuned without fuel
+      # prices, ~1 GB of weights on the t0-nofuel release of this repo (a fine-tune of
+      # t0-beta, Apache-2.0), checked against the sha256 the code pins too. Every forecast
+      # slot, the evening edition included. Missing or not matching: the file is dropped,
+      # no new model block is published and the site shows LEAR for the day.
       - name: Fetch fine-tuned t0 weights
         if: env.SLOT == '0915' || env.SLOT == '0950' || env.SLOT == '2135' || env.SLOT == ''
         env:
           GH_TOKEN: ${{ github.token }}
+          T0_SHA256: 245ab15f196f4c93e655afbaae726a14bc2c095f324a7947ee963c1ff1f2c7f4
         run: |
-          gh release download t0-all --pattern t0_all.pt --dir models --clobber \
-            || echo "::warning::no fine-tuned t0 weights; the nets publish alone"
+          if gh release download t0-nofuel --pattern t0_nofuel.pt --dir models --clobber \
+              && echo "$T0_SHA256  models/t0_nofuel.pt" | sha256sum --check --status; then
+            echo "t0_nofuel.pt verified"
+          else
+            rm -f models/t0_nofuel.pt
+            echo "::warning::no verified fine-tuned t0 weights; no model forecast today, LEAR only"
+          fi
 
       # Idempotent: if a pre-gate forecast for tomorrow is already logged, this
       # only refreshes the site JSON (fills in actuals). If the load forecast
@@ -163,8 +149,8 @@ jobs:
           --site-models "$SITE_MODELS"
           --primary "$PRIMARY"
           $( [ -n "$MIX_FROM" ] && echo --mix-from "$MIX_FROM" )
-          $( [ -f models/nets.pt ] && echo --nets-bundle models/nets.pt )
-          $( [ -f models/t0_all.pt ] && echo --t0-all-checkpoint models/t0_all.pt )
+          --t0ft-from "$T0FT_FROM"
+          $( [ -f models/t0_nofuel.pt ] && echo --t0-all-checkpoint models/t0_nofuel.pt )
           ${{ env.SLOT != '0915' && '--allow-ens-fallback' || '' }}
           ${{ env.SLOT != '0915' && '--allow-load-surrogate' || '' }}
           ${{ (env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515') && '--refresh-only' || '' }}
@@ -179,13 +165,7 @@ jobs:
           cd archive_repo
           git config user.name "forecast-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # never the fuel cache: Yahoo data must not reach the public repo.
-          # The state repo's .gitignore keeps it out; stop if it ever does not.
           git add -A
-          if git diff --cached --name-only | grep -q '^site-state/cache/fuels_daily/'; then
-            echo "::error::fuel cache staged for the public state repo; its .gitignore is missing"
-            exit 1
-          fi
           if git diff --cached --quiet; then
             echo "no state changes"
             exit 0
@@ -197,32 +177,6 @@ jobs:
           done
           echo "::error::state push failed after 3 merge retries"
           exit 1
-
-      # Save the refreshed fuel cache back to the private repo. Never fails the
-      # job: a lost update is refetched from Yahoo by the next run.
-      - name: Save fuel cache (private repo)
-        if: always()
-        run: |
-          if [ ! -d private_repo/.git ] || [ ! -d archive_repo/site-state/cache/fuels_daily ]; then
-            echo "no fuel cache to save"
-            exit 0
-          fi
-          rm -rf private_repo/fuels_daily
-          cp -r archive_repo/site-state/cache/fuels_daily private_repo/fuels_daily
-          cd private_repo
-          git config user.name "forecast-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A fuels_daily
-          if git diff --cached --quiet; then
-            echo "fuel cache unchanged"
-            exit 0
-          fi
-          git commit -m "Fuel cache $(date -u +%FT%H:%MZ)"
-          for i in 1 2 3; do
-            if git push; then exit 0; fi
-            git pull --no-rebase --no-edit || true
-          done
-          echo "::warning::fuel cache push failed after 3 merge retries"
 
       - name: Publish to website
         run: |

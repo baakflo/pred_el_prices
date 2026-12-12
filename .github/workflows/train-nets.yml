@@ -27,6 +27,10 @@ concurrency:
 
 jobs:
   train:
+    # Off: the daily forecast no longer uses the networks (publish-forecast.yml), and
+    # their training needs fuel prices. A dispatch ends as a skipped job unless the
+    # repository variable PEP_TRAIN_NETS is "true".
+    if: vars.PEP_TRAIN_NETS == 'true'
     runs-on: ubuntu-24.04
     # 24 networks on the runner's 4 vCPUs: estimated 45-90 min (a laptop with
     # 16 threads trains one bundle in 15-17 min; docs/production_v2.md)
