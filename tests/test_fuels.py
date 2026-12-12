@@ -1,7 +1,11 @@
-"""Offline test for the Yahoo download normalization."""
+"""Offline test for the Yahoo download normalization (research code: yfinance is no
+longer a dependency; skipped where it is not installed)."""
 
 import numpy as np
 import pandas as pd
+import pytest
+
+pytest.importorskip("yfinance")
 
 from pred_el_prices.pipeline import cache, fuels
 from pred_el_prices.pipeline.fuels import _normalize_download
