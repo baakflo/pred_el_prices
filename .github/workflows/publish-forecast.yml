@@ -224,43 +224,9 @@ jobs:
           done
           echo "::warning::fuel cache push failed after 3 merge retries"
 
-      - name: Publish to website
-        run: |
-          if [ -z "${{ secrets.WEBSITE_REPO_TOKEN }}" ]; then
-            echo "::error::WEBSITE_REPO_TOKEN not set; forecast NOT published"
-            exit 1
-          fi
-          git clone --depth 1 \
-            "https://x-access-token:${{ secrets.WEBSITE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_website.git" \
-            website_repo
-          cp archive_repo/site-state/site/latest.json archive_repo/site-state/site/history.json \
-            website_repo/public/data/
-          # per-day detail files (only changed days differ; none are ever deleted)
-          mkdir -p website_repo/public/data/days
-          if compgen -G "archive_repo/site-state/site/days/*.json" > /dev/null; then
-            cp archive_repo/site-state/site/days/*.json website_repo/public/data/days/
-          fi
-          cd website_repo
-          git config user.name "forecast-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data
-          if git diff --cached --quiet; then
-            echo "site data unchanged"
-            exit 0
-          fi
-          git commit -m "Forecast $(date -u +%F)"
-          for i in 1 2 3; do
-            if git push; then exit 0; fi
-            git pull --no-rebase --no-edit
-          done
-          echo "::error::website push failed after 3 merge retries"
-          exit 1
-
   # The website from site/: build it with the data just pushed to the state
   # repo and deploy it. A separate job, so a failed deploy cannot fail the
   # forecast or its state push; it runs only when the forecast job succeeded.
-  # PREVIEW: deploys next to the "Publish to website" step above until the
-  # cutover removes that step.
   deploy-site:
     needs: forecast
     uses: ./.github/workflows/deploy-site.yml

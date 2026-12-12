@@ -13,10 +13,8 @@ permissions:
   contents: read
 
 env:
-  # PREVIEW: a second Worker on a workers.dev address, next to the production
-  # Worker "predict" that Cloudflare Workers Builds still deploys from the old
-  # website repo. Cutover: disconnect Workers Builds, then set this to predict.
-  WORKER_NAME: predict-preview
+  # The production Worker behind predict.baakes-systems-modeling.eu.
+  WORKER_NAME: predict
 
 jobs:
   deploy:
