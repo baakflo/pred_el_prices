@@ -4,6 +4,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "predict",
   "compatibility_date": "2026-07-09",
+  // Served on the custom domain only.
+  "workers_dev": false,
   "assets": {
     "directory": "./dist",
     // Serve dist/404.html (src/pages/404.astro) for unknown routes.
