@@ -44,7 +44,7 @@ PUBLISHED_MIX_LABEL = (
     "+ fine-tuned t0-beta"
 )
 # the nets block's label from the fine-tuned t0 cut-over on (pep forecast --t0ft-from)
-T0FT_LABEL = "t0-beta fine-tuned without fuel prices, 21 levels on the 99-level grid, recalibrated"
+T0FT_LABEL = "t0-beta fine-tuned, 21 levels on the 99-level grid, recalibrated"
 SEED_NAME = "nets_pit_seed.parquet"  # PIT/median history before go-live (pep seed-nets-pit)
 T0_SEED_NAME = "t0_pit_seed.parquet"  # t0's PIT history before its log (pep seed-t0-pit)
 # the fine-tuned t0 (production/t0_all_shadow.py): its log and its PIT seed, the
