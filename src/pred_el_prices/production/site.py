@@ -43,8 +43,14 @@ PUBLISHED_MIX_LABEL = (
     "Equal-weight quantile mix: 24 networks (12 JSU + 12 quantile, recalibrated) "
     "+ fine-tuned t0-beta"
 )
+# the nets block's label from the fine-tuned t0 cut-over on (pep forecast --t0ft-from)
+T0FT_LABEL = "t0-beta fine-tuned without fuel prices, 21 levels on the 99-level grid, recalibrated"
 SEED_NAME = "nets_pit_seed.parquet"  # PIT/median history before go-live (pep seed-nets-pit)
 T0_SEED_NAME = "t0_pit_seed.parquet"  # t0's PIT history before its log (pep seed-t0-pit)
+# the fine-tuned t0 (production/t0_all_shadow.py): its log and its PIT seed, the
+# out-of-sample forecasts of its fine-tuning run (pep seed-t0-pit)
+T0FT_LOG_DIR = "t0_nofuel_log"
+T0FT_SEED_NAME = "t0ft_pit_seed.parquet"
 DAYS_DIR = "days"  # per-delivery-day detail files for the site
 # the 15-minute MTU went live in SDAC on 2025-10-01; before it the cache is hourly
 QH_START = pd.Timestamp("2025-10-01", tz="UTC")

@@ -1,4 +1,5 @@
-"""Fine-tuned t0 shadow: the 13 rows as trained, fail-soft step, opt-in wiring (fake model)."""
+"""Fine-tuned t0: the 11 rows as trained (no fuel prices), fail-soft step, opt-in wiring
+(fake model)."""
 
 import sys
 from types import SimpleNamespace
@@ -33,12 +34,6 @@ def _dataset_all(delivery):
     return ds
 
 
-def _fuels():
-    days = pd.date_range("2026-01-01", "2026-12-31", freq="1D", tz="UTC")
-    return pd.DataFrame({"ttf_gas_eur_mwh": np.arange(len(days), dtype=float),
-                         "eua_proxy_usd": 70.0}, index=days)  # fmt: skip
-
-
 def _parts(day, values=(20.0, 30.0, 40.0)):
     return pd.DataFrame({c: _day(day, v) for c, v in zip(RES_COLS, values, strict=True)})
 
@@ -49,10 +44,12 @@ def test_rows_follow_the_training_rules(day):
     ds = _dataset_all(delivery)
     prev = _parts(delivery - pd.Timedelta(days=1), (7.0, 8.0, 9.0))
     _, cov, _, keep = T.build_inputs(
-        delivery, pd.Series(50.0, index=ds.index), ds, _fuels(), _day(delivery, 2000.0),
+        delivery, pd.Series(50.0, index=ds.index), ds, _day(delivery, 2000.0),
         _parts(delivery), prev, context=48,
     )  # fmt: skip
-    assert cov.shape == (13, 48 + t0_shadow.HORIZON) and keep.sum() == 24
+    assert T.ROWS == ["rl", "hol", "load", "wind_on", "wind_off", "solar",
+                      "sat", "sun", "mon", "bridge", "nb_sum"]  # fmt: skip
+    assert cov.shape == (11, 48 + t0_shadow.HORIZON) and keep.sum() == 24
     assert (np.abs(cov) < 1e6).all()  # no post-gate value in any row
     r = dict(zip(T.ROWS, cov, strict=True))
     lead = int((~keep[: np.argmax(keep)]).sum())
@@ -67,10 +64,6 @@ def test_rows_follow_the_training_rules(day):
         np.testing.assert_allclose(r[name][:48], tso)
         np.testing.assert_allclose(r[name][48:][keep], own)
         np.testing.assert_allclose(r[name][48:][:lead], own_prev)
-    # fuels: settlement of D-2 flat over the horizon (TTF = day-of-year index)
-    d2 = (delivery - pd.Timedelta(days=2) - pd.Timestamp("2026-01-01", tz="UTC")).days
-    np.testing.assert_allclose(r["ttf"][48:], d2)
-    np.testing.assert_allclose(r["eua"], 70.0)
     # neighbour sum: context 90, local D+1 hours from 24 h earlier (never the sentinel)
     np.testing.assert_allclose(r["nb_sum"], 90.0)
     # calendar of the delivery day's Berlin-local hours
@@ -90,7 +83,7 @@ def test_horizon_reads_day_d_from_the_cache_when_the_dataset_ends_at_the_origin(
     local_d = local_d[local_d.tz_convert("Europe/Berlin").date == delivery.date()]
     gate = {"load": pd.Series(3000.0, local_d), "nb": pd.Series(50.0, local_d)}
     prev = _parts(delivery - pd.Timedelta(days=1), (7.0, 8.0, 9.0))
-    args = (delivery, pd.Series(50.0, index=ds.index), ds, _fuels(), _day(delivery, 2000.0),
+    args = (delivery, pd.Series(50.0, index=ds.index), ds, _day(delivery, 2000.0),
             _parts(delivery), prev)  # fmt: skip
     _, cov, _, keep = T.build_inputs(*args, context=48, gate=gate)
     r = dict(zip(T.ROWS, cov, strict=True))
@@ -117,22 +110,13 @@ def test_bridge_day_and_weekday_flags():
     assert by_day.loc[pd.Timestamp("2026-05-18").date(), "mon"] == 1.0
 
 
-def test_fuels_skip_zero_and_ragged_rows():
-    days = pd.date_range("2026-10-01", periods=4, freq="1D", tz="UTC")
-    raw = pd.DataFrame({"ttf_gas_eur_mwh": [30.0, 31.0, 32.0, 33.0],
-                        "eua_proxy_usd": [70.0, 71.0, 0.0, np.nan]}, index=days)  # fmt: skip
-    f = T.gate_safe_fuels(raw, pd.date_range("2026-10-06", periods=2, freq="1h", tz="UTC"))
-    np.testing.assert_allclose(f["ttf"], 33.0)  # 10-04 + 2 days
-    np.testing.assert_allclose(f["eua"], 71.0)  # the zero and the NaN never enter
-
-
 def test_missing_neighbour_horizon_raises():
     delivery = pd.Timestamp("2026-07-15", tz="UTC")
     ds = _dataset_all(delivery)
     ds.loc[ds.index.normalize() >= delivery - pd.Timedelta(days=3), NB_COLS[0]] = np.nan
     with pytest.raises(RuntimeError, match="nb_sum"):
         T.build_inputs(
-            delivery, pd.Series(50.0, index=ds.index), ds, _fuels(), _day(delivery, 2000.0),
+            delivery, pd.Series(50.0, index=ds.index), ds, _day(delivery, 2000.0),
             _parts(delivery), None, context=48,
         )  # fmt: skip
 
@@ -142,7 +126,6 @@ def _step(tmp_path, monkeypatch, model, evening=False):
     monkeypatch.setattr(T, "own_res_parts", lambda f, d, c, day: _parts(day))
     monkeypatch.setattr(t0_shadow, "CONTEXT", 48)
     monkeypatch.setattr(T.build_inputs, "__defaults__", (48, None, None))
-    cache.upsert(tmp_path / "cache", "fuels_daily", _fuels())
     ds = _dataset_all(delivery)
     return T.t0_all_step(
         tmp_path, tmp_path / "cache", ds, pd.DataFrame(), delivery, pd.Series(50.0, index=ds.index),
@@ -155,14 +138,27 @@ def test_step_logs_24_hours_with_checkpoint_name(tmp_path, monkeypatch, capsys):
     fake = FakeT0()
     rows = _step(tmp_path, monkeypatch, (fake, "t0_all_seed2"))
     assert rows is not None and len(rows) == 24
-    assert fake.calls[0][1].shape == (1, 13, 48 + 26)
+    assert fake.calls[0][1].shape == (1, 11, 48 + 26)
+    assert T.LOG_DIR == "t0_nofuel_log"
     log = pd.read_parquet(tmp_path / T.LOG_DIR / "2026-07.parquet")
     assert len(log) == 24 and (log["checkpoint"] == "t0_all_seed2").all()
     assert list(log.columns) == ["generated_utc", "weather_vintage", "load_surrogate",
                                  "checkpoint", "evening", "neighbour_surrogate", *Q_NAMES,
                                  "median"]  # fmt: skip
     assert not log["evening"].any() and not log["neighbour_surrogate"].any()
-    assert "t0-all: 2026-07-15 logged" in capsys.readouterr().out
+    assert "t0-ft: 2026-07-15 logged" in capsys.readouterr().out
+    assert T.logged(tmp_path, pd.Timestamp("2026-07-15", tz="UTC"))
+    assert not T.logged(tmp_path, pd.Timestamp("2026-07-16", tz="UTC"))
+
+
+def test_an_evening_run_is_not_a_standing_morning_forecast(tmp_path, monkeypatch):
+    pytest.importorskip("torch")  # production.nets loads the network code
+    from pred_el_prices.production import nets
+
+    monkeypatch.setattr(nets, "neighbour_load_surrogate", lambda f, c, d: _day(d, 77.0))
+    _step(tmp_path, monkeypatch, (FakeT0(), "x"), evening=True)
+    assert not T.logged(tmp_path, pd.Timestamp("2026-07-15", tz="UTC"))
+    assert not T.logged(tmp_path / "nothing", pd.Timestamp("2026-07-15", tz="UTC"))
 
 
 class _Const:
@@ -182,7 +178,7 @@ def test_step_never_raises_and_skips_without_weights(tmp_path, monkeypatch, caps
             raise RuntimeError("out of memory")
 
     assert _step(tmp_path, monkeypatch, (Broken(), "x")) is None
-    assert "::warning::t0-all step failed" in capsys.readouterr().out
+    assert "::warning::t0-ft step failed" in capsys.readouterr().out
     assert not (tmp_path / T.LOG_DIR).exists()
     assert T.t0_all_step(tmp_path, tmp_path, None, None, None, None, None, None, "x", "00Z",
                          False, checkpoint=tmp_path / "absent.pt") is None  # fmt: skip
@@ -195,15 +191,41 @@ def test_step_refuses_a_non_finite_forecast(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / T.LOG_DIR).exists()
 
 
-def test_load_model_refuses_other_rows(tmp_path):
+def test_load_model_refuses_other_files_rows_and_bases(tmp_path):
     torch = pytest.importorskip("torch")
-    p = tmp_path / "t0_all.pt"
-    torch.save({"state": {}, "rows": ["rl", "hol"], "model_revision": t0_shadow.MODEL_REVISION}, p)
+    p = tmp_path / "t0_nofuel.pt"
+    torch.save({"state": {}, "rows": T.ROWS, "model_revision": t0_shadow.MODEL_REVISION}, p)
+    with pytest.raises(RuntimeError, match="checkpoint sha256"):
+        T.load_model(p)  # the pinned production file only
+    old = ["rl", "hol", "load", "wind_on", "wind_off", "solar", "ttf", "eua",
+           "sat", "sun", "mon", "bridge", "nb_sum"]  # fmt: skip
+    torch.save({"state": {}, "rows": old, "model_revision": t0_shadow.MODEL_REVISION}, p)
     with pytest.raises(RuntimeError, match="checkpoint rows"):
-        T.load_model(p)
+        T.load_model(p, sha256=T.sha256_of(p))
     torch.save({"state": {}, "rows": T.ROWS, "model_revision": "abc"}, p)
     with pytest.raises(RuntimeError, match="checkpoint base"):
-        T.load_model(p)
+        T.load_model(p, sha256=None)
+
+
+def test_export_writes_the_production_format(tmp_path):
+    torch = pytest.importorskip("torch")
+    src, dst = tmp_path / "best.pt", tmp_path / "out" / "t0_nofuel.pt"
+    meta = {"rows_resolved": T.ROWS, "step": 2200, "seed": 7, "context": 8192,
+            "cutoffs": {"val_start": "2025-04-01 00:00:00+00:00",
+                        "val_end": "2025-09-30 23:00:00+00:00"}}  # fmt: skip
+    torch.save({"mode": "full", "meta": meta, "state": {"w": torch.ones(2)}}, src)
+    info = T.export_checkpoint(src, dst, "run")
+    ck = torch.load(dst, weights_only=True)
+    assert ck["rows"] == T.ROWS and ck["model_revision"] == t0_shadow.MODEL_REVISION
+    assert ck["name"] == "run" and ck["trained_through"] == "2025-03-31"
+    assert info["validated_through"] == "2025-09-30"
+    assert torch.equal(ck["state"]["w"], torch.ones(2))
+    torch.save({"mode": "lora", "meta": meta, "state": {}}, src)
+    with pytest.raises(RuntimeError, match="full fine-tune"):
+        T.export_checkpoint(src, dst, "run")
+    torch.save({"mode": "full", "meta": {**meta, "rows_resolved": ["rl"]}, "state": {}}, src)
+    with pytest.raises(RuntimeError, match="rows"):
+        T.export_checkpoint(src, dst, "run")
 
 
 def test_evening_load_rows_come_from_the_substitutes():
@@ -214,7 +236,7 @@ def test_evening_load_rows_come_from_the_substitutes():
     gate = {"load": pd.Series(3000.0, ds.index), "nb": pd.Series(50.0, ds.index)}
     prev = _parts(delivery - pd.Timedelta(days=1), (7.0, 8.0, 9.0))
     _, cov, _, keep = T.build_inputs(
-        delivery, pd.Series(50.0, index=ds.index), ds, _fuels(), _day(delivery, 2000.0),
+        delivery, pd.Series(50.0, index=ds.index), ds, _day(delivery, 2000.0),
         _parts(delivery), prev, context=48, gate=gate, nb_sub=_day(delivery, 77.0),
     )  # fmt: skip
     r = dict(zip(T.ROWS, cov, strict=True))

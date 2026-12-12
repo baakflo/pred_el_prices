@@ -1,36 +1,37 @@
-"""Forecast of t0-beta fine-tuned on 13 covariate rows ("ALL"): half of the published mix.
+"""Forecast of t0-beta fine-tuned on 11 covariate rows without fuel prices: the published model.
 
-The Step-4 winner of the t0 fine-tuning study (project plan, 2026-11-05: report half M0
-mix 4.905 vs 5.090 zero-shot over three seeds). Started as a forward test next to the
-zero-shot shadow (production/t0_shadow.py): same origin, context, horizon and quantile
-levels, rows to `t0_all_log/YYYY-MM.parquet`, fail-soft. Its own rows are in no site JSON;
-they reach the site through the mix (last paragraph).
+The fuel-free fine-tune of the t0 study (run s4_NOFUEL_full_lr3e-6, "D1": rows "ALL" of the
+earlier fine-tune without ttf and eua, training days through 2025-03-31, seed 20261103,
+best step 2200). Same origin, context, horizon and quantile levels as the zero-shot shadow
+(production/t0_shadow.py); rows to `t0_nofuel_log/YYYY-MM.parquet`, fail-soft. The site
+publishes them recalibrated (production/mix.py, T0FT_SEED_NAME and `t0ft_block_days`).
 
-The weights are a full state dict on top of the pinned base revision (`load_model`);
-`predict()` runs unchanged (the fine-tuning forward reproduced it bit for bit). Rows, in
-the order the checkpoint was trained on (it carries the list; a mismatch refuses to run):
+The weights are a full state dict on top of the pinned base revision (`load_model`, which
+also checks the file's sha256); `predict()` runs unchanged. Rows, in the order the
+checkpoint was trained on (it carries the list; a mismatch refuses to run):
 - rl, hol: as the zero-shot shadow (t0_shadow.build_inputs);
 - load: context TSO load; horizon as rl's load (the run's own DE load on the UTC hours of
   D, else the TSO forecast of local D, local D+1 from 24 h earlier);
 - wind_on, wind_off, solar: context the TSO forecast of each part; horizon the own RES
   forecast of each part (t0_shadow.horizon_res, part by part);
-- ttf, eua: last settlement <= D-2 (NaN and zero rows dropped before the forward fill,
-  the EUA=0 guard); horizon flat at the value in force at D 00 UTC;
 - sat, sun, mon, bridge: Berlin-local calendar flags (bridge = working day between a
   federal holiday and a weekend);
 - nb_sum: summed TSO load forecasts of the 9 neighbour zones, horizon by the training rule
   (local D from the forecast, other hours from 24 h earlier).
 
-Its rows also feed the PUBLISHED forecast: the equal-weight nets + t0-all mix
-(production/mix.py, `pep forecast --primary mix`), so it runs in both editions. The evening
-edition (21:35 UTC on D-2) has no TSO load forecast for local day D, DE or neighbours: the
-horizon's two load rows then come from the substitutes the evening nets use (the DE load
-surrogate LEAR uses, nets.neighbour_load_surrogate for the neighbour sum), whatever a later
-cache holds, and the rows are flagged load_surrogate / neighbour_surrogate (substitute_horizon).
+It runs in both editions. The evening edition (21:35 UTC on D-2) has no TSO load forecast
+for local day D, DE or neighbours: the horizon's two load rows then come from substitutes
+(the DE load surrogate LEAR uses, nets.neighbour_load_surrogate for the neighbour sum; no
+network bundle needed), whatever a later cache holds, and the rows are flagged
+load_surrogate / neighbour_surrogate (substitute_horizon).
+
+Module and function names keep "t0_all" (the fine-tuned t0); the 13-row checkpoint with
+fuel rows that ran here until the cut-over is no longer loadable.
 """
 
 from __future__ import annotations
 
+import hashlib
 import time
 from pathlib import Path
 
@@ -38,20 +39,22 @@ import numpy as np
 import pandas as pd
 
 from pred_el_prices.daily_forecast import RES_TARGETS, own_res_parts, own_res_total
-from pred_el_prices.features.dataset import FUEL_SETTLEMENT_LAG_DAYS, NEIGHBOUR_ZONES
+from pred_el_prices.features.dataset import NEIGHBOUR_ZONES
 from pred_el_prices.features.holidays import holiday_share
 from pred_el_prices.features.tso_areas import entsoe_de_series
 from pred_el_prices.pipeline import cache
 from pred_el_prices.pipeline.entsoe import resample_hourly
 from pred_el_prices.production import t0_shadow as T0
-from pred_el_prices.production.site import _write_partitions
+from pred_el_prices.production.site import T0FT_LOG_DIR, _write_partitions
 
-ROWS = ["rl", "hol", "load", "wind_on", "wind_off", "solar", "ttf", "eua",
+ROWS = ["rl", "hol", "load", "wind_on", "wind_off", "solar",
         "sat", "sun", "mon", "bridge", "nb_sum"]  # fmt: skip
 PARTS = dict(zip(["wind_on", "wind_off", "solar"], RES_TARGETS, strict=True))
-FUELS = {"ttf": "ttf_gas_eur_mwh", "eua": "eua_proxy_usd"}
-LOG_DIR = "t0_all_log"
-DEFAULT_CHECKPOINT = Path("models/t0_all.pt")
+LOG_DIR = T0FT_LOG_DIR
+DEFAULT_CHECKPOINT = Path("models/t0_nofuel.pt")
+# sha256 of the production file (`pep export-t0-checkpoint` on D1's best.pt); the
+# release `t0-nofuel` asset and the workflow's download check carry the same value
+CHECKPOINT_SHA256 = "245ab15f196f4c93e655afbaae726a14bc2c095f324a7947ee963c1ff1f2c7f4"
 H, DAY = T0.H, T0.DAY
 
 
@@ -79,18 +82,6 @@ def calendar_flags(idx: pd.DatetimeIndex) -> pd.DataFrame:
         },
         index=idx,
     )
-
-
-def gate_safe_fuels(fuels_daily: pd.DataFrame, idx: pd.DatetimeIndex) -> pd.DataFrame:
-    """TTF and EUA at each hour: the last settlement <= D-2, NaN and zero rows dropped
-    before the forward fill (a ragged or zero newest row must not enter)."""
-    out = pd.DataFrame(index=idx)
-    for name, col in FUELS.items():
-        s = fuels_daily[col].dropna() if col in fuels_daily else pd.Series(dtype=float)
-        s = s[s != 0]
-        s.index = s.index + pd.Timedelta(days=FUEL_SETTLEMENT_LAG_DAYS)
-        out[name] = s.reindex(idx, method="ffill") if len(s) else np.nan
-    return out
 
 
 def lagged_horizon(series: pd.Series, hz: pd.DatetimeIndex, day: pd.Timestamp) -> np.ndarray:
@@ -133,9 +124,9 @@ def gate_loads(cache_dir: Path, start: pd.Timestamp) -> dict[str, pd.Series]:
     return {"load": entsoe_de_series(cache_dir, "load_forecast_mw", start=start), "nb": nb}
 
 
-def build_inputs(delivery, prices, dataset, fuels_daily, load_d, res_d, res_prev,
+def build_inputs(delivery, prices, dataset, load_d, res_d, res_prev,
                  context=T0.CONTEXT, gate=None, nb_sub=None):  # fmt: skip
-    """Model inputs for `delivery`: (context prices, covariates [13, context + HORIZON],
+    """Model inputs for `delivery`: (context prices, covariates [11, context + HORIZON],
     kept horizon hours, keep mask). `res_d` / `res_prev`: own RES parts (columns
     RES_TARGETS) of D and of D-1 (or None). `gate`: `gate_loads`, filling the horizon
     hours `dataset` lacks (the context stays the dataset's, as in training). `nb_sub`: the
@@ -174,7 +165,6 @@ def build_inputs(delivery, prices, dataset, fuels_daily, load_d, res_d, res_prev
     res_h = T0.horizon_res(
         own_res_total(res_d), None if res_prev is None else own_res_total(res_prev), hz, delivery
     )
-    fuel = gate_safe_fuels(fuels_daily, every)
     cal = calendar_flags(every)
 
     rows = {
@@ -182,10 +172,6 @@ def build_inputs(delivery, prices, dataset, fuels_daily, load_d, res_d, res_prev
         "hol": (holiday_share(every, 0).to_numpy() >= 1.0).astype(float),
         "load": (load_c, load_h),
         **parts,
-        **{
-            f: (fuel[f].reindex(ctx).to_numpy(), np.full(len(hz), fuel[f].get(delivery, np.nan)))
-            for f in FUELS
-        },
         **{c: cal[c].to_numpy() for c in ["sat", "sun", "mon", "bridge"]},
         "nb_sum": (nb.reindex(ctx).to_numpy(dtype=float), nb_h),
     }
@@ -199,10 +185,22 @@ def build_inputs(delivery, prices, dataset, fuels_daily, load_d, res_d, res_prev
     return ctx_prices, np.stack(cov).astype(np.float32), hz[keep], keep
 
 
-def load_model(checkpoint: Path):
-    """The base revision with the fine-tuned state dict on top (strict: every tensor)."""
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 24), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def load_model(checkpoint: Path, sha256: str | None = CHECKPOINT_SHA256):
+    """The base revision with the fine-tuned state dict on top (strict: every tensor).
+    Refuses a file whose sha256 differs from `sha256` (None: no check), other rows or
+    another base revision."""
     import torch
 
+    if sha256 is not None and (got := sha256_of(checkpoint)) != sha256:
+        raise RuntimeError(f"checkpoint sha256 {got} != {sha256}")
     ck = torch.load(checkpoint, map_location="cpu", weights_only=True)
     if ck.get("rows") != ROWS:
         raise RuntimeError(f"checkpoint rows {ck.get('rows')} != {ROWS}")
@@ -213,12 +211,52 @@ def load_model(checkpoint: Path):
     return model.eval(), str(ck.get("name", checkpoint.name))
 
 
-def forecast_day(model, delivery, prices, dataset, fuels_daily, load_d, res_d, res_prev,
+def export_checkpoint(src: Path, dst: Path, name: str) -> dict:
+    """A fine-tuning run's best.pt (research/t0ft on branch model-rework: {"mode": "full",
+    "meta", "state"}) as the production file load_model reads: the full state dict plus
+    rows, base revision, name and provenance, loadable with weights_only=True. Refuses a
+    head/LoRA checkpoint or other rows. Returns the provenance written."""
+    import torch
+
+    ck = torch.load(src, map_location="cpu", weights_only=False)
+    meta = ck["meta"]
+    if ck.get("mode") != "full":
+        raise RuntimeError(f"{src}: mode {ck.get('mode')!r}, need a full fine-tune")
+    if list(meta.get("rows_resolved", [])) != ROWS:
+        raise RuntimeError(f"{src}: rows {meta.get('rows_resolved')} != {ROWS}")
+    val_start = pd.Timestamp(meta["cutoffs"]["val_start"])
+    info = {
+        "rows": list(ROWS),
+        "model_revision": T0.MODEL_REVISION,
+        "name": name,
+        "trained_through": f"{val_start - DAY:%Y-%m-%d}",
+        "validated_through": f"{pd.Timestamp(meta['cutoffs']['val_end']):%Y-%m-%d}",
+        "step": int(meta["step"]),
+        "seed": int(meta["seed"]),
+        "context": int(meta["context"]),
+    }
+    Path(dst).parent.mkdir(parents=True, exist_ok=True)
+    torch.save({"state": ck["state"], **info}, dst)
+    return info
+
+
+def logged(out_dir: Path, delivery: pd.Timestamp) -> bool:
+    """Whether standing morning (non-evening) rows of this model exist for `delivery`
+    (a retry slot's test)."""
+    parts = sorted((Path(out_dir) / LOG_DIR).glob("*.parquet"))
+    if not parts:
+        return False
+    log = pd.concat([pd.read_parquet(p) for p in parts])
+    log = log[~log.index.duplicated(keep="last")]
+    rows = log[log.index.normalize() == delivery]
+    return len(rows) == 24 and not rows["evening"].eq(True).any()
+
+
+def forecast_day(model, delivery, prices, dataset, load_d, res_d, res_prev,
                  gate=None, nb_sub=None):  # fmt: skip
     ctx, cov, hours, keep = build_inputs(
-        delivery, prices, dataset, fuels_daily, load_d, res_d, res_prev, gate=gate,
-        nb_sub=nb_sub,
-    )  # fmt: skip
+        delivery, prices, dataset, load_d, res_d, res_prev, gate=gate, nb_sub=nb_sub
+    )
     fc = model.predict(
         ctx[None], horizon=T0.HORIZON, quantile_levels=T0.LEVELS, future_covariates=cov[None]
     )
@@ -252,7 +290,7 @@ def t0_all_step(
     substitutes (module docstring), flagged."""
     try:
         if model is None and not Path(checkpoint).exists():
-            print(f"::warning::t0-all: no checkpoint at {checkpoint}, skipped")
+            print(f"::warning::t0-ft: no checkpoint at {checkpoint}, skipped")
             return None
         t = time.perf_counter()
         nb_sub = None
@@ -265,15 +303,13 @@ def t0_all_step(
             seen = dataset[dataset.index < prev - 2 * H]
             res_prev = own_res_parts(features, seen, cache_dir, prev)
         except Exception as e:  # noqa: BLE001 - a fallback exists for these two hours
-            print(f"t0-all: own RES of {prev:%Y-%m-%d} unavailable ({e}); D's + 24 h used")
+            print(f"t0-ft: own RES of {prev:%Y-%m-%d} unavailable ({e}); D's + 24 h used")
             res_prev = None
         model, name = load_model(Path(checkpoint)) if model is None else model
-        fuels_daily = cache.load(cache_dir, "fuels_daily")
         gate = gate_loads(cache_dir, delivery - 7 * DAY)
         rows = forecast_day(
-            model, delivery, prices, dataset, fuels_daily, load_d, res_parts, res_prev, gate,
-            nb_sub,
-        ).astype("float32")  # fmt: skip
+            model, delivery, prices, dataset, load_d, res_parts, res_prev, gate, nb_sub
+        ).astype("float32")
         rows.insert(0, "generated_utc", generated_utc)
         rows.insert(1, "weather_vintage", weather_vintage)
         rows.insert(2, "load_surrogate", bool(load_surrogate or evening))
@@ -282,8 +318,8 @@ def t0_all_step(
         rows.insert(5, "neighbour_surrogate", bool(evening))
         rows.index.name = "t"
         _write_partitions(Path(out_dir) / LOG_DIR, rows)
-        print(f"t0-all: {delivery:%Y-%m-%d} logged in {time.perf_counter() - t:.0f} s")
+        print(f"t0-ft: {delivery:%Y-%m-%d} logged in {time.perf_counter() - t:.0f} s")
         return rows
-    except Exception as e:  # noqa: BLE001 - nothing here may cost the nets or LEAR the day
-        print(f"::warning::t0-all step failed ({type(e).__name__}: {e})")
+    except Exception as e:  # noqa: BLE001 - nothing here may cost LEAR the day
+        print(f"::warning::t0-ft step failed ({type(e).__name__}: {e})")
         return None
