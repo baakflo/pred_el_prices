@@ -39,11 +39,11 @@ export const content = {
      * PRICE_BOUNDS), experiments/qnn_de.py (fuel_cost), models/qh_shape.py.
      */
     netsModel: {
-      lede: "The forecast comes from t0-beta, a pretrained time-series model fine-tuned for this market. It needs no fuel prices. Until 12 December 2026 the forecast came from 24 neural networks of two kinds. The last two tabs describe them.",
+      lede: "The forecast comes from t0-beta, a pretrained time-series model fine-tuned for this market. Until 12 December 2026 the forecast came from 24 neural networks of two kinds. The last two tabs describe them.",
       tabsAria: "Model",
       tabs: { t0: "t0-beta · live", quantile: "Quantile network", jsu: "JSU network" },
-      /* Facts: the published model is "t0-beta fine-tuned without fuel
-         prices ... recalibrated" (production/site.py T0FT_LABEL), from
+      /* Facts: the published model is "t0-beta fine-tuned ...
+         recalibrated" (production/site.py T0FT_LABEL), from
          delivery day 2026-12-13; the fine-tuned weights are the t0-nofuel
          release of the code repo. Fine-tuning and test numbers from the
          model-rework write-up (block D). Named as a third-party model; no
@@ -63,7 +63,7 @@ export const content = {
           "Holiday share and flags for Saturday, Sunday, Monday and bridge days",
         ],
         inputsNote:
-          "Eleven input rows besides the price. All are known before the auction closes at 12:00 the day before. No fuel prices.",
+          "Eleven input rows besides the price. All are known before the auction closes at 12:00 the day before.",
         stepsTitle: "From t0 to the forecast",
         steps: [
           "t0 gives 21 percentile levels for each hour of the delivery day.",
@@ -286,7 +286,7 @@ export const content = {
       },
     },
     netsModel: {
-      lede: "Die Prognose kommt von t0-beta, einem vortrainierten Zeitreihenmodell, nachtrainiert für diesen Markt. Es braucht keine Brennstoffpreise. Bis zum 12. Dezember 2026 kam die Prognose von 24 neuronalen Netzen zweier Bauarten. Die letzten beiden Reiter beschreiben sie.",
+      lede: "Die Prognose kommt von t0-beta, einem vortrainierten Zeitreihenmodell, nachtrainiert für diesen Markt. Bis zum 12. Dezember 2026 kam die Prognose von 24 neuronalen Netzen zweier Bauarten. Die letzten beiden Reiter beschreiben sie.",
       tabsAria: "Modell",
       tabs: { t0: "t0-beta · live", quantile: "Quantil-Netz", jsu: "JSU-Netz" },
       t0: {
@@ -304,7 +304,7 @@ export const content = {
           "Feiertagsanteil und Merker für Samstag, Sonntag, Montag und Brückentage",
         ],
         inputsNote:
-          "Elf Eingabezeilen neben dem Preis. Alle sind vor Auktionsschluss um 12:00 am Vortag bekannt. Keine Brennstoffpreise.",
+          "Elf Eingabezeilen neben dem Preis. Alle sind vor Auktionsschluss um 12:00 am Vortag bekannt.",
         stepsTitle: "Von t0 zur Prognose",
         steps: [
           "t0 gibt 21 Perzentilstufen für jede Stunde des Liefertags aus.",
@@ -512,7 +512,7 @@ export const liveLabels = {
     meanAbsoluteError: "mean absolute error",
     last60Days: "last 60 days",
     /* footnote to the per-model MAE comparison in the scorecard */
-    compareSince: "since 17 Oct, after a fix to the networks' inputs",
+    compareSince: "since 17 Oct",
   },
   de: {
     forecast: "Prognose",
@@ -520,7 +520,7 @@ export const liveLabels = {
     deliveryDay: "Liefertag",
     meanAbsoluteError: "mittlerer absoluter Fehler",
     last60Days: "letzte 60 Tage",
-    compareSince: "seit 17. Okt., nach einer Korrektur an den Eingaben der Netze",
+    compareSince: "seit 17. Okt.",
   },
 } as const;
 
