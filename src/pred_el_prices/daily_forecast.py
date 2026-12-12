@@ -322,6 +322,7 @@ def write_site_json(
     site_models: tuple[str, ...] = ("nets",),
     primary: str = "nets",
     mix_from: str | None = None,
+    t0ft_from: str | None = None,
 ) -> None:
     """Derive latest.json, history.json and days/*.json from the logs + known prices.
 
@@ -342,12 +343,19 @@ def write_site_json(
     (site.nets_block_days: same keys, its own `model` label; the nets wherever no mix with
     t0-all stands on the day's nets run). No `primary` key, no sibling blocks: the JSON
     keeps the shape the site reads. Earlier days keep their published nets blocks.
+
+    `t0ft_from` (YYYY-MM-DD, site models ("nets",) only): from that delivery day on the
+    `nets` block carries the fine-tuned t0 alone, recalibrated, flat quarters
+    (production/mix.t0ft_block_days, its own `model` label); days before it keep what the
+    settings above give them.
     """
     from pred_el_prices.production import site as nets_site
 
     extra = [m for m in site_models if m != "nets"]
     if "nets" not in site_models or not set(site_models) <= set(nets_site.SITE_MODELS):
         raise ValueError(f"site_models: 'nets' plus any of t0, mix, not {site_models!r}")
+    if t0ft_from and extra:
+        raise ValueError(f"t0ft_from needs site_models ('nets',), not {site_models!r}")
     in_nets_block = primary == "mix" and not extra
     if primary not in site_models and not in_nets_block:
         raise ValueError(f"primary {primary!r} is not among the site models {site_models!r}")
@@ -370,6 +378,12 @@ def write_site_json(
         mix_log = nets_site.read_partitions(out_dir / nets_site.MIX_LOG_DIR)
         mix_days = nets_site.by_day(mix_log) if mix_log is not None else {}
         model_days["nets"] = nets_site.nets_block_days(nets_days, mix_days, since)
+    if t0ft_from:
+        from pred_el_prices.production.mix import t0ft_block_days
+
+        model_days["nets"] = t0ft_block_days(
+            model_days["nets"], out_dir, pd.Timestamp(t0ft_from, tz="UTC"), prices
+        )
     if extra:
         from pred_el_prices.production.mix import site_days
 
@@ -807,17 +821,6 @@ def fetch_control_areas(client, cache_dir: Path, end: pd.Timestamp) -> list[str]
     return done
 
 
-def refresh_fuels(cache_dir: Path) -> None:
-    """Best-effort top-up of the daily fuel settlements (network inputs, lagged 2 days)."""
-    try:
-        from pred_el_prices.pipeline import fuels
-
-        n = fuels.update_cache(cache_dir, pd.Timestamp("2015-01-01", tz="UTC"))
-        print(f"fuels_daily: {n} rows fetched")
-    except Exception as e:  # noqa: BLE001 - yfinance fails in assorted ways; cache carries on
-        print(f"WARN: fuel price refresh failed ({e}); using cached data")
-
-
 def nets_logged(out_dir: Path, delivery: pd.Timestamp) -> bool:
     """Whether a standing morning (non-evening) nets forecast exists for `delivery`."""
     from pred_el_prices.production import site as nets_site
@@ -903,13 +906,13 @@ def published_mix_step(
     t0_all_checkpoint: Path | None,
     run_nets: bool = True,
 ) -> bool:
-    """The published forecast's second half: t0-all (production/t0_all_shadow.py, its own
-    log) on this run's inputs, then the equal-weight nets + t0-all mix of this run's
-    edition to mix_log/ (production/mix.py; t0-all raw on the 99-level grid, quarters =
-    the nets' quarters shifted by what the mix moved their hour, clipped to the SDAC
-    limits). Never raises. Without t0-all rows (no weights, an exception, NaNs) the mix
-    log gets the nets' own rows flagged `t0_missing`, and the site publishes the nets
-    exactly as before. Returns whether a mix with t0-all was logged."""
+    """The fine-tuned t0 (production/t0_all_shadow.py, its own log, both editions) on this
+    run's inputs: the published forecast from the t0-only cut-over (write_site_json's
+    `t0ft_from`). With `run_nets` also the equal-weight nets + t0 mix of this run's
+    edition to mix_log/ (production/mix.py; t0 raw on the 99-level grid, quarters = the
+    nets' quarters shifted by what the mix moved their hour, clipped to the SDAC limits),
+    the nets' own rows flagged `t0_missing` without t0 rows. Never raises. Returns
+    whether a mix with t0 was logged."""
     from pred_el_prices.production.mix import WITH_T0_ALL, mix_step
 
     rows = None
@@ -921,19 +924,19 @@ def published_mix_step(
             generated_utc, weather_vintage, load_surrogate, checkpoint=t0_all_checkpoint,
             evening=evening,
         )  # fmt: skip
+    if rows is None and (run_nets or t0_all_checkpoint is not None):
+        print(
+            f"::warning::PUBLISHED FORECAST FALLBACK: no fine-tuned t0 forecast for "
+            f"{delivery:%Y-%m-%d} (weights {t0_all_checkpoint})"
+        )
     if not run_nets:
         return False
-    if rows is None:
-        print(
-            f"::warning::PUBLISHED FORECAST FALLBACK: no t0-all forecast for {delivery:%Y-%m-%d} "
-            f"(weights {t0_all_checkpoint}); the nets publish alone, mix log flagged t0_missing"
-        )
     ok = mix_step(out_dir, delivery, rows, generated_utc, evening, label=WITH_T0_ALL)
     return ok and rows is not None
 
 
 def retry_morning_steps(
-    bundle_path: Path,
+    bundle_path: Path | None,
     cache_dir: Path,
     dataset: pd.DataFrame,
     features: pd.DataFrame,
@@ -947,9 +950,11 @@ def retry_morning_steps(
     t0_all_checkpoint: Path | None = None,
 ) -> None:
     """A pre-gate morning slot behind a standing LEAR forecast: rerun the nets when no
-    morning nets forecast stands, and t0-all + the published mix (plus the zero-shot t0
-    and the learned mixes) when the nets were rerun or no morning mix with t0-all stands.
-    Fail-soft like the steps themselves; LEAR is not touched.
+    morning nets forecast stands, and the fine-tuned t0 + the mix (plus the zero-shot t0
+    and the learned mixes) when the nets were rerun or no morning mix with t0 stands.
+    Without nets (`bundle_path` None): rerun the fine-tuned t0 (and the zero-shot t0)
+    when no morning rows of the fine-tuned t0 stand. Fail-soft like the steps themselves;
+    LEAR is not touched.
 
     The inputs are rebuilt as the first attempt built them, the DE load fallback included:
     without it a gap only the nets' copy has fails every retry (2026-10-25, both slots).
@@ -957,9 +962,16 @@ def retry_morning_steps(
     """
     from pred_el_prices.production.mix import WITH_T0_ALL, mix_logged
 
-    redo_nets = not nets_logged(out_dir, delivery)
-    redo_mix = redo_nets or not mix_logged(out_dir, delivery, WITH_T0_ALL)
-    if not (redo_nets or (redo_mix and (t0_shadow or t0_all_checkpoint is not None))):
+    with_nets = bundle_path is not None
+    if with_nets:
+        redo_nets = not nets_logged(out_dir, delivery)
+        redo_t0 = redo_nets or not mix_logged(out_dir, delivery, WITH_T0_ALL)
+    else:
+        from pred_el_prices.production.t0_all_shadow import logged as t0ft_logged
+
+        redo_nets = False
+        redo_t0 = t0_all_checkpoint is not None and not t0ft_logged(out_dir, delivery)
+    if not (redo_nets or (redo_t0 and (t0_shadow or t0_all_checkpoint is not None))):
         return
     load_d = res_parts = None
     load_surrogate = False
@@ -983,9 +995,9 @@ def retry_morning_steps(
         )  # fmt: skip
     published_mix_step(
         out_dir, cache_dir, dataset, features, delivery, prices, load_d, res_parts,
-        generated_utc, weather_vintage, load_surrogate, False, t0_all_checkpoint,
+        generated_utc, weather_vintage, load_surrogate, False, t0_all_checkpoint, with_nets,
     )  # fmt: skip
-    if t0_rows is not None:
+    if with_nets and t0_rows is not None:
         from pred_el_prices.production.mix_learned import learned_step
 
         learned_step(
@@ -1036,6 +1048,7 @@ def run_daily(
     site_models: tuple[str, ...] = ("nets",),
     primary: str = "nets",
     mix_from: str | None = None,
+    t0ft_from: str | None = None,
 ) -> Path | None:
     """Produce and publish the forecast for the next UTC day. Idempotent per day.
 
@@ -1045,13 +1058,13 @@ def run_daily(
 
     `t0_shadow`: also run the t0 foundation model (production/t0_shadow.py) on
     forecast runs of both editions, logged to t0_log/; fail-soft.
-    `t0_all_checkpoint`: run the fine-tuned t0 from these weights on forecast runs of both
-    editions (production/t0_all_shadow.py, t0_all_log/); every run with the nets logs the
-    equal-weight nets + t0-all mix to mix_log/ (published_mix_step), the nets' own rows
-    flagged t0_missing when t0-all failed or has no weights. Fail-soft.
-    `site_models`, `primary`, `mix_from`: the site's model blocks and headline model,
-    see write_site_json. Every slot of a deployment must pass the same values, the
-    refresh slots included.
+    `t0_all_checkpoint`: run the fine-tuned t0 (11 rows, no fuel prices) from these
+    weights on forecast runs of both editions (production/t0_all_shadow.py,
+    t0_nofuel_log/), with or without the nets; every run with the nets also logs the
+    equal-weight nets + t0 mix to mix_log/ (published_mix_step). Fail-soft.
+    `site_models`, `primary`, `mix_from`, `t0ft_from`: the site's model blocks and
+    published model, see write_site_json. Every slot of a deployment must pass the same
+    values, the refresh slots included.
 
     `evening` is the evening edition (plan addendum 2026-08-31): runs the
     night before the normal slot, targets the day AFTER tomorrow, builds on
@@ -1073,7 +1086,12 @@ def run_daily(
     )
     run_date = (delivery - pd.Timedelta(days=1)).date()
     log_path = out_dir / "forecast_log.parquet"
-    site_kw = {"site_models": tuple(site_models), "primary": primary, "mix_from": mix_from}
+    site_kw = {
+        "site_models": tuple(site_models),
+        "primary": primary,
+        "mix_from": mix_from,
+        "t0ft_from": t0ft_from,
+    }
 
     if refresh_only:
         # Post-auction slot: auction results publish ~12:45 CET/CEST, so a
@@ -1143,7 +1161,6 @@ def run_daily(
         if entsoe_ok:
             fetch_neighbour_loads(client, cache_dir, delivery + pd.Timedelta(days=1))
             fetch_control_areas(client, cache_dir, delivery + pd.Timedelta(days=1))
-        refresh_fuels(cache_dir)
         _refresh_fallback_prices(cache_dir, delivery + pd.Timedelta(days=1))
         refresh_smard_features(cache_dir, delivery + pd.Timedelta(days=1))
         # Best-effort: monthly capacity barely moves day to day, and an empty
@@ -1197,7 +1214,8 @@ def run_daily(
                 print(f"forecast for {delivery:%Y-%m-%d} already logged; refreshing site JSON only")
                 # a slot whose nets (or t0/mix) step failed gets retried by the next
                 # pre-gate slot
-                if run_nets and not evening and pd.Timestamp(now) <= gate:
+                retry = run_nets or t0_all_checkpoint is not None
+                if retry and not evening and pd.Timestamp(now) <= gate:
                     retry_morning_steps(
                         nets_bundle, cache_dir, dataset, features, delivery, out_dir, prices,
                         now.isoformat(timespec="seconds"),
@@ -1277,7 +1295,7 @@ def run_daily(
             load_de_fallback=load_d,
             res_parts=res_parts, evening=evening,
         )  # fmt: skip
-    # before the site JSON: the nets + t0-all mix is the published forecast; both
+    # before the site JSON: the fine-tuned t0 (and with the nets their mix); both
     # editions, on the inputs this run already built (fail-soft)
     generated, vintage = entry["generated_utc"].iloc[-1], entry["weather_vintage"].iloc[-1]
     t0_rows = None

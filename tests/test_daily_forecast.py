@@ -485,17 +485,6 @@ def test_neighbour_load_fetch_tops_up_seeded_zones_only(tmp_path, monkeypatch):
     assert calls == [("FR", ["load_forecast"]), ("NL", ["load_forecast"]), ("PL", ["load_forecast"])]
 
 
-def test_fuel_refresh_failure_is_not_fatal(tmp_path, monkeypatch):
-    from pred_el_prices.daily_forecast import refresh_fuels
-    from pred_el_prices.pipeline import fuels
-
-    def broken(*a, **k):
-        raise ValueError("yahoo changed its API again")
-
-    monkeypatch.setattr(fuels, "update_cache", broken)
-    refresh_fuels(tmp_path)  # must not raise
-
-
 def test_smard_feature_refresh_tops_up_load_and_wind_solar(tmp_path, monkeypatch):
     from pred_el_prices.daily_forecast import refresh_smard_features
     from pred_el_prices.pipeline import smard
@@ -606,7 +595,7 @@ def test_t0_and_the_mix_run_before_the_site_json(tmp_path, monkeypatch, evening)
     _run_nets(tmp_path, t0_shadow=True, evening=evening, t0_all_checkpoint=tmp_path / "w.pt",
               **site_kw)  # fmt: skip
     assert [o[0] for o in order] == ["t0", "t0_all", "mix", "learned", "site"]
-    assert order[4][1] == site_kw
+    assert order[4][1] == {**site_kw, "t0ft_from": None}
     t0_args, (_, t0_all_args, t0_all_kw), mix_args = order[0][1], order[1], order[2][1]
     assert t0_args[-1] is evening and t0_all_kw["evening"] is evening
     assert t0_all_args[6] is not None and t0_all_args[7] is not None  # load_d, res_parts
@@ -686,6 +675,44 @@ def test_retry_leaves_a_standing_t0_all_mix_alone(tmp_path, monkeypatch):
     _record_t0_and_mix(monkeypatch, order)
     _run_nets(tmp_path, t0_shadow=True, t0_all_checkpoint=tmp_path / "w.pt")
     assert nets_calls == [] and [o[0] for o in order] == ["site"]
+
+
+def _run_t0_only(tmp_path, **kw):
+    run_daily(
+        tmp_path / "cache", tmp_path, tmp_path / "features.parquet", tmp_path / "site",
+        delivery_day="2026-10-25", skip_fetch=True, t0_all_checkpoint=tmp_path / "w.pt",
+        site_models=("nets",), primary="mix", mix_from="2026-10-01", t0ft_from="2026-10-25",
+        **kw,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("evening", [False, True])
+def test_without_nets_the_fine_tuned_t0_runs_alone(tmp_path, monkeypatch, evening):
+    nets_calls = _nets_wiring(tmp_path, monkeypatch, pd.Timestamp("2026-10-25", tz="UTC"))
+    order = []
+    _record_t0_and_mix(monkeypatch, order)
+    _run_t0_only(tmp_path, t0_shadow=True, evening=evening)
+    assert nets_calls == []
+    assert [o[0] for o in order] == ["t0", "t0_all", "site"]  # no mix, no learned mixes
+    assert order[1][2]["evening"] is evening
+    assert order[2][1]["t0ft_from"] == "2026-10-25"
+
+
+@pytest.mark.parametrize("standing", [False, True])
+def test_retry_without_nets_reruns_the_fine_tuned_t0_only_when_missing(
+    tmp_path, monkeypatch, standing
+):
+    from pred_el_prices.production import t0_all_shadow
+
+    delivery = pd.Timestamp("2026-10-25", tz="UTC")
+    nets_calls = _nets_wiring(tmp_path, monkeypatch, delivery)
+    _standing_lear(tmp_path, delivery)
+    monkeypatch.setattr(t0_all_shadow, "logged", lambda out, day: standing)
+    order = []
+    _record_t0_and_mix(monkeypatch, order)
+    _run_t0_only(tmp_path)
+    assert nets_calls == []
+    assert [o[0] for o in order] == (["site"] if standing else ["t0_all", "site"])
 
 
 def test_nets_get_lears_load_input_as_fallback_on_every_run(tmp_path, monkeypatch):

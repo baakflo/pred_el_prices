@@ -148,12 +148,6 @@ def main() -> None:
     )
     capacity.add_argument("--cache-dir", type=Path, default=Path("data/cache"), help="Cache root")
 
-    fuels = sub.add_parser(
-        "fetch-fuels", help="Update the daily fuel/carbon price cache (Yahoo proxies)"
-    )
-    fuels.add_argument("--start", default="2015-01-01", help="UTC start date")
-    fuels.add_argument("--cache-dir", type=Path, default=Path("data/cache"), help="Cache root")
-
     echarts = sub.add_parser(
         "fetch-energy-charts",
         help="Update the energy-charts.info day-ahead price cache (keyless third outlet)",
@@ -240,9 +234,17 @@ def main() -> None:
         "--t0-all-checkpoint",
         type=Path,
         default=None,
-        help="Fine-tuned t0 (13 covariate rows) weights: forecast with it in both editions "
-        "(t0_all_log/) and log the equal-weight nets + t0-all mix (mix_log/), which "
-        "--primary mix publishes. Fail-soft: absent file or a failure, the nets publish",
+        help="Fine-tuned t0 weights (11 covariate rows, no fuel prices; "
+        "pep export-t0-checkpoint): forecast with it in both editions (t0_nofuel_log/), "
+        "which --t0ft-from publishes. With --nets-bundle also the nets + t0 mix "
+        "(mix_log/). Fail-soft: absent file or a failure, nothing new is published",
+    )
+    fc.add_argument(
+        "--t0ft-from",
+        default=None,
+        help="Cut-over UTC delivery day (YYYY-MM-DD): from it on the site's nets block "
+        "carries the fine-tuned t0, recalibrated (t0ft_pit_seed.parquet + its log), "
+        "quarters flat; earlier days keep their blocks. Needs --site-models nets",
     )
     fc.add_argument(
         "--site-models",
@@ -298,13 +300,22 @@ def main() -> None:
 
     st = sub.add_parser(
         "seed-t0-pit",
-        help="Seed t0's PIT history from a gate-safe t0 backtest (t0_pit_seed.parquet)",
+        help="Seed a t0's PIT history from gate-safe out-of-sample forecasts: zero-shot "
+        "(t0_pit_seed.parquet) or the fine-tuned t0 (t0ft_pit_seed.parquet)",
     )
     st.add_argument(
-        "--quantiles", type=Path, required=True, help="t0 backtest rows (q01..q99, 21 levels)"
+        "--quantiles", type=Path, required=True, help="t0 forecast rows (q01..q99, 21 levels)"
     )
     st.add_argument("--before", required=True, help="Use backtest hours before this UTC day")
     st.add_argument("--out", type=Path, required=True, help="Seed parquet to write")
+
+    ex = sub.add_parser(
+        "export-t0-checkpoint",
+        help="Convert a fine-tuning run's best.pt into the production t0 checkpoint",
+    )
+    ex.add_argument("--src", type=Path, required=True, help="Training checkpoint (best.pt)")
+    ex.add_argument("--out", type=Path, required=True, help="Production file to write")
+    ex.add_argument("--name", required=True, help="Run name, logged with every forecast")
 
     sm = sub.add_parser(
         "seed-mix-learned",
@@ -503,13 +514,6 @@ def main() -> None:
 
         df = update_cache(args.cache_dir)
         print(f"installed_power: {len(df)} months through {df.index.max():%Y-%m}")
-    elif args.command == "fetch-fuels":
-        import pandas as pd
-
-        from pred_el_prices.pipeline.fuels import update_cache
-
-        n = update_cache(args.cache_dir, pd.Timestamp(args.start, tz="UTC"))
-        print(f"fuels_daily: {n} rows fetched")
     elif args.command == "fetch-energy-charts":
         import pandas as pd
 
@@ -556,6 +560,13 @@ def main() -> None:
                     f"--primary {args.primary} needs --mix-from YYYY-MM-DD "
                     "(the cut-over delivery day)"
                 )
+        if args.t0ft_from is not None:
+            if site_models != ("nets",):
+                parser.error("--t0ft-from needs --site-models nets")
+            try:
+                date.fromisoformat(args.t0ft_from)
+            except ValueError:
+                parser.error(f"--t0ft-from: YYYY-MM-DD, not {args.t0ft_from!r}")
 
         run_daily(
             cache_dir=args.cache_dir,
@@ -574,6 +585,7 @@ def main() -> None:
             site_models=site_models,
             primary=args.primary,
             mix_from=args.mix_from,
+            t0ft_from=args.t0ft_from,
         )
     elif args.command == "train-nets":
         import time
@@ -621,6 +633,12 @@ def main() -> None:
         print(
             f"t0 PIT seed {args.out}: {len(seed)} hours, {seed.index.min()} .. {seed.index.max()}"
         )
+    elif args.command == "export-t0-checkpoint":
+        from pred_el_prices.production.t0_all_shadow import export_checkpoint, sha256_of
+
+        info = export_checkpoint(args.src, args.out, args.name)
+        print(f"{args.out}: {info}")
+        print(f"size {args.out.stat().st_size} bytes, sha256 {sha256_of(args.out)}")
     elif args.command == "seed-mix-learned":
         import pandas as pd
 

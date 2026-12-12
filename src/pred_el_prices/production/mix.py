@@ -31,6 +31,13 @@ With `pep forecast --site-models nets,t0,mix` the site's `t0` and `mix` sibling 
 (site_days) stay the zero-shot t0 and its mix, mixed at site-build time from the standing
 nets and t0 rows (a logged mix stands only with zero-shot components), so the blocks reach
 back to the start of the t0 log.
+
+From the t0-only cut-over (`pep forecast --t0ft-from`) the published forecast is the
+fine-tuned t0 without fuel rows alone (t0ft_block_days): its standing log rows
+(`t0_nofuel_log/`), recalibrated by the same rule on its own history (the PIT seed
+`t0ft_pit_seed.parquet`, its fine-tuning run's out-of-sample forecasts, plus its log),
+quarters repeating the hour (`flat_quarters`), inside the site's `nets` block. No nets,
+no mix.
 """
 
 from pathlib import Path
@@ -47,6 +54,9 @@ from pred_el_prices.production.site import (
     Q_COLS,
     QUANTILES,
     T0_SEED_NAME,
+    T0FT_LABEL,
+    T0FT_LOG_DIR,
+    T0FT_SEED_NAME,
     _write_partitions,
     by_day,
     log_exists,
@@ -104,8 +114,14 @@ class T0Calibration:
         self.prices = prices
 
     @classmethod
-    def from_dir(cls, out_dir: Path, prices: pd.Series) -> "T0Calibration":
-        return cls(t0_history(out_dir), prices)
+    def from_dir(
+        cls,
+        out_dir: Path,
+        prices: pd.Series,
+        seed_name: str = T0_SEED_NAME,
+        log_dir: str = T0_LOG_DIR,
+    ) -> "T0Calibration":
+        return cls(t0_history(out_dir, seed_name, log_dir), prices)
 
     def hourly(self, t0: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         """One day's t0 rows (24 hours, T0_COLS) on the grid, recalibrated: (frame, PIT
@@ -118,14 +134,17 @@ class T0Calibration:
         return pd.DataFrame(q, index=g.index, columns=Q_COLS), n_days
 
 
-def t0_history(out_dir: Path) -> pd.DataFrame:
+def t0_history(
+    out_dir: Path, seed_name: str = T0_SEED_NAME, log_dir: str = T0_LOG_DIR
+) -> pd.DataFrame:
     """t0's past hourly forecasts (T0_COLS): the PIT seed (`pep seed-t0-pit`) and the
-    standing t0 log rows, which win where both exist."""
+    standing t0 log rows, which win where both exist. `seed_name` / `log_dir`: the
+    zero-shot t0's by default; T0FT_SEED_NAME / T0FT_LOG_DIR for the fine-tuned t0."""
     parts = []
-    seed = Path(out_dir) / T0_SEED_NAME
+    seed = Path(out_dir) / seed_name
     if seed.exists():
         parts.append(pd.read_parquet(seed)[T0_COLS])
-    log = read_t0(out_dir)
+    log = read_t0(out_dir, log_dir)
     if log is not None:
         parts.append(log[T0_COLS])
     if not parts:
@@ -286,9 +305,9 @@ def mix_logged(out_dir: Path, delivery: pd.Timestamp, label: str = WITH_T0) -> b
 # ------------------------------------------------------------------ site blocks
 
 
-def read_t0(out_dir: Path) -> pd.DataFrame | None:
+def read_t0(out_dir: Path, log_dir: str = T0_LOG_DIR) -> pd.DataFrame | None:
     """Standing t0 rows (the last logged run per hour); None without a t0 log."""
-    parts = sorted((Path(out_dir) / T0_LOG_DIR).glob("*.parquet"))
+    parts = sorted((Path(out_dir) / log_dir).glob("*.parquet"))
     if not parts:
         return None
     log = pd.concat([pd.read_parquet(p) for p in parts])
@@ -427,4 +446,38 @@ def site_days(
                 out["mix"][day] = site_mix_rows(nets, t0, cal)
         except Exception as e:  # noqa: BLE001 - one day's blocks, never the site
             print(f"::warning::site: t0/mix blocks of {day:%Y-%m-%d} skipped ({e})")
+    return out
+
+
+def t0ft_block_days(
+    nets_block: dict, out_dir: Path, since: pd.Timestamp, prices: pd.Series | None
+) -> dict:
+    """{day: rows} the site's `nets` block publishes from the t0-only cut-over `since`.
+
+    From `since` (UTC delivery day) on: the fine-tuned t0's standing log rows (complete
+    days only) on the 99-level grid, recalibrated on its own history (seed + log, days
+    <= D-2, as the zero-shot t0's block) when `prices` are given, quarters = the hour
+    (`flat_quarters`), labelled T0FT_LABEL. A day from `since` on without such rows keeps
+    whatever `nets_block` holds for it (nothing once the nets no longer run: the day then
+    shows LEAR alone). Earlier days keep `nets_block`'s rows. A day failing here keeps
+    them too."""
+    out = dict(nets_block)
+    log = read_t0(out_dir, T0FT_LOG_DIR)
+    if log is None:
+        return out
+    cal = (
+        T0Calibration.from_dir(out_dir, prices, T0FT_SEED_NAME, T0FT_LOG_DIR)
+        if prices is not None
+        else None
+    )
+    for day, t0 in by_day(log).items():
+        if day < since:
+            continue
+        if len(t0) != 24:
+            print(f"site: t0-ft rows for {day:%Y-%m-%d} incomplete ({len(t0)} hours), not used")
+            continue
+        try:
+            out[day] = t0_site_rows(t0, None, cal).assign(model_label=T0FT_LABEL)
+        except Exception as e:  # noqa: BLE001 - one day's block, never the site
+            print(f"::warning::site: t0-ft block of {day:%Y-%m-%d} skipped ({e})")
     return out

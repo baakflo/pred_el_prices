@@ -51,11 +51,11 @@ def _setup(tmp_path, evening=False):
     return lear
 
 
-def _site(tmp_path, lear, primary="mix", mix_from=DAYS[1]):
+def _site(tmp_path, lear, primary="mix", mix_from=DAYS[1], t0ft_from=None):
     prices, prices_qh = _prices(lear)
     write_site_json(
         tmp_path, tmp_path / "forecast_log.parquet", prices, prices_qh,
-        primary=primary, mix_from=mix_from if primary != "nets" else None,
+        primary=primary, mix_from=mix_from if primary != "nets" else None, t0ft_from=t0ft_from,
     )  # fmt: skip
     latest = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
     history = json.loads((tmp_path / "history.json").read_text(encoding="utf-8"))
@@ -195,7 +195,9 @@ def test_run_daily_publishes_the_t0_all_mix_in_both_editions(tmp_path, monkeypat
     assert t0_all[2]["evening"] is evening and t0_all[2]["checkpoint"] == tmp_path / "t0_all.pt"
     _, args, kw = calls[2]
     assert args[2] == "T0ALL" and kw["label"] == mix.WITH_T0_ALL and args[4] is evening
-    assert calls[3][2] == {"site_models": ("nets",), "primary": "mix", "mix_from": delivery}
+    assert calls[3][2] == {
+        "site_models": ("nets",), "primary": "mix", "mix_from": delivery, "t0ft_from": None,
+    }  # fmt: skip
 
 
 def test_substitute_horizon_reads_the_utc_day_only():
@@ -206,3 +208,67 @@ def test_substitute_horizon_reads_the_utc_day_only():
     assert v[0] == 23.0  # UTC 23 of D-1 = local D 00: the substitute's 23 UTC of D
     np.testing.assert_allclose(v[1:25], np.arange(24.0))
     assert v[25] == 0.0  # UTC 00 of D+1 = local D+1: 24 h earlier
+
+
+# ------------------------------------------------------------ t0 alone (--t0ft-from)
+
+
+def _log_t0ft(tmp_path, day, evening=False):
+    rows = _t0(day).assign(generated_utc="2026-08-02T09:20:00+00:00", evening=evening,
+                           load_surrogate=evening, checkpoint="run")  # fmt: skip
+    site._write_partitions(tmp_path / T.LOG_DIR, rows)
+
+
+def test_the_fine_tuned_t0_is_published_alone_from_its_cut_over(tmp_path):
+    lear = _setup(tmp_path)
+    for day in DAYS[:2]:
+        _log_mix(tmp_path, day, _t0(day))
+    _log_t0ft(tmp_path, DAYS[1])  # before the cut-over: not published
+    _log_t0ft(tmp_path, DAYS[2])
+    latest, history = _site(tmp_path, lear, mix_from=DAYS[0], t0ft_from=DAYS[2])
+    nets = latest["nets"]
+    assert set(latest) == LIVE_TOP
+    assert nets["model"] == site.T0FT_LABEL and nets["flat_quarters"] is True
+    assert nets["t0_uncalibrated"] is True  # no seed, no history: its own percentiles
+    assert "trained_through" not in nets
+    assert len(nets["hours"]) == 24 and len(nets["quarters"]) == 96
+    for k, h in enumerate(nets["hours"]):  # quarters repeat their hour
+        assert all(q["q"] == h["q"] for q in nets["quarters"][4 * k : 4 * k + 4])
+    # t0 = LEAR + 10 at the median
+    assert nets["hours"][0]["q"][4] == pytest.approx(latest["hours"][0]["forecast"] + 10, abs=0.02)
+    # earlier days keep the mix they published
+    assert _day_file(tmp_path, DAYS[0])["nets"]["model"] == site.PUBLISHED_MIX_LABEL
+    assert _day_file(tmp_path, DAYS[1])["nets"]["model"] == site.PUBLISHED_MIX_LABEL
+    assert _day_file(tmp_path, DAYS[2])["nets"]["model"] == site.T0FT_LABEL
+    assert history[DAYS[1]]["nets"]["mae"] == 0.0  # the mix's score, as before
+
+
+def test_a_day_without_fine_tuned_t0_rows_keeps_what_its_block_had(tmp_path):
+    lear = _setup(tmp_path)
+    _log_mix(tmp_path, DAYS[2], _t0(DAYS[2]))
+    latest, _ = _site(tmp_path, lear, mix_from=DAYS[0], t0ft_from=DAYS[2])
+    assert latest["nets"]["model"] == site.PUBLISHED_MIX_LABEL
+    # the nets no longer run: a day without the fine-tuned t0 has no model block (LEAR)
+    assert mix.t0ft_block_days({}, tmp_path, pd.Timestamp(DAYS[2], tz="UTC"), None) == {}
+
+
+def test_the_fine_tuned_t0_recalibrates_on_its_own_seed_and_log(tmp_path):
+    days = pd.date_range("2026-06-01", periods=40, freq="1D", tz="UTC")
+    hours = pd.date_range(days[0], periods=24 * len(days), freq="1h")
+    q = np.tile(np.linspace(-20, 20, len(Q_NAMES)), (len(hours), 1)) + 50.0
+    seed = pd.DataFrame(q, index=hours, columns=Q_NAMES)
+    prices = pd.Series(50.0 + 15.0 * np.sin(np.arange(len(hours))), index=hours)
+    seed.iloc[: -24 * 3].to_parquet(tmp_path / site.T0FT_SEED_NAME)
+    (seed.iloc[:24] + 1).to_parquet(tmp_path / site.T0_SEED_NAME)  # the zero-shot's: unused
+    site._write_partitions(
+        tmp_path / T.LOG_DIR,
+        seed.iloc[-24:].assign(generated_utc="g", evening=False, load_surrogate=False),
+    )
+    since = days[-1]
+    out = mix.t0ft_block_days({}, tmp_path, since, prices)
+    rows = out[since]
+    assert list(out) == [since] and (rows["model_label"] == site.T0FT_LABEL).all()
+    assert rows["flat_quarters"].all()
+    assert int(rows["t0_recal_days"].iloc[0]) == 37  # seed days <= D-2
+    raw = mix.t0ft_block_days({}, tmp_path, since, None)[since]
+    assert "t0_recal_days" not in raw
