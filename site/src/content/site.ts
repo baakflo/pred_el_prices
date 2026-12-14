@@ -281,7 +281,7 @@ export const content = {
       pipeline: { heading: "Vor und nach der Auktion" },
       model: { heading: "So funktioniert t0-beta" },
       track: {
-        heading: "Prognosegüte",
+        heading: "Prognosegenauigkeit",
         lede: "Die veröffentlichten Prognosen der letzten 60 Tage im Vergleich zu den Auktionspreisen. Seit dem 13. Dezember liefert t0-beta die Prognose allein.",
       },
     },
