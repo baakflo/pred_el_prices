@@ -1031,6 +1031,44 @@ def standing_day_action(day_rows: pd.DataFrame, evening: bool, now, delivery: pd
     return "replace"
 
 
+def fill_calibration_gaps(
+    dataset: pd.DataFrame, features: pd.DataFrame, cache_dir: Path, delivery: pd.Timestamp
+) -> pd.DataFrame:
+    """Fill ENTSO-E gaps in the 7 days before `delivery` with the pre-gate substitutes
+    the delivery day uses: the surrogate load and the own-RES forecast, part by part.
+
+    A day counts as a gap only if an hour with a cleared price lacks a value. Its last
+    1-2 hours (local-day boundary) clear with the next day and are absent as rows on
+    every run, so they alone never trigger a fill. Only missing values are written; the
+    boundary rows of a gap day are added so they can take them.
+    """
+    res_cols = list(RES_TARGETS)
+    for day in pd.date_range(delivery - pd.Timedelta(days=7), delivery - pd.Timedelta(days=1)):
+        hrs = pd.date_range(day, periods=24, freq="1h", tz="UTC")
+        sub = dataset.reindex(hrs)
+        cleared = sub["price_eur_mwh"].notna()
+        # the boundary price hours are healed by lear_forecast; demand the rest
+        if cleared.sum() < 20 or not hrs.isin(features.index).all():
+            continue
+        load_gap = sub.loc[cleared, "load_forecast_mw"].isna().any()
+        res_gap = sub.loc[cleared, res_cols].isna().any().any()
+        if not (load_gap or res_gap):
+            continue
+        dataset = dataset.reindex(dataset.index.union(hrs))
+        if load_gap:
+            miss = hrs[sub["load_forecast_mw"].isna().to_numpy()]
+            fill = load_surrogate_forecast(features, cache_dir, day)
+            dataset.loc[miss, "load_forecast_mw"] = fill.reindex(miss).to_numpy()
+            print(f"calibration gap {day:%Y-%m-%d}: load forecast filled by surrogate")
+        if res_gap:
+            parts = own_res_parts(features, dataset, cache_dir, day)
+            for col in res_cols:
+                miss = hrs[sub[col].isna().to_numpy()]
+                dataset.loc[miss, col] = parts[col].reindex(miss).to_numpy()
+            print(f"calibration gap {day:%Y-%m-%d}: RES forecast filled by own-RES")
+    return dataset
+
+
 def run_daily(
     cache_dir: Path,
     archive_dir: Path,
@@ -1241,33 +1279,9 @@ def run_daily(
     # calibration lags (exog at d, d-1, d-7) even though prices kept flowing
     # through the refresh slots. Fill up to 7 such days with the same
     # pre-gate substitutes the delivery day uses — the surrogate load and the
-    # own-RES forecast (written into the onshore column; LEAR's academic
-    # config only ever reads the three RES columns summed).
+    # own-RES forecast.
     if allow_load_surrogate:
-        res_cols = list(RES_TARGETS)
-        for day in pd.date_range(delivery - pd.Timedelta(days=7), delivery - pd.Timedelta(days=1)):
-            hrs = pd.date_range(day, periods=24, freq="1h", tz="UTC")
-            sub = dataset.reindex(hrs)
-            # a day's last 1-2 price hours clear only the NEXT day (local-day
-            # boundary) — lear_forecast heals those; demand the rest
-            if sub["price_eur_mwh"].notna().sum() < 20:
-                continue
-            # the boundary hours may be absent as rows entirely (the price
-            # series defines the index) — they must exist to take fill values
-            dataset = dataset.reindex(dataset.index.union(hrs))
-            sub = dataset.loc[hrs]
-            if not hrs.isin(features.index).all():
-                continue
-            if sub["load_forecast_mw"].isna().any():
-                dataset.loc[hrs, "load_forecast_mw"] = load_surrogate_forecast(
-                    features, cache_dir, day
-                ).to_numpy()
-                print(f"calibration gap {day:%Y-%m-%d}: load forecast filled by surrogate")
-            if sub[res_cols].isna().any().any():
-                total = own_res_forecast(features, dataset, cache_dir, day)
-                dataset.loc[hrs, res_cols[0]] = total.to_numpy()
-                dataset.loc[hrs, res_cols[1:]] = 0.0
-                print(f"calibration gap {day:%Y-%m-%d}: RES forecast filled by own-RES")
+        dataset = fill_calibration_gaps(dataset, features, cache_dir, delivery)
 
     res_parts = own_res_parts(features, dataset, cache_dir, delivery)
     own_res = own_res_total(res_parts)
