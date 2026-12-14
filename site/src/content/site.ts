@@ -22,15 +22,15 @@ export const content = {
     },
     /* One plain line saying what the chart shows. The chart carries the rest. */
     hero: {
-      title: "Tomorrow's electricity prices, hour by hour",
+      title: "Day-ahead electricity prices",
       nudge: "Walk through one day",
     },
     sections: {
-      pipeline: { heading: "One forecast day" },
-      model: { heading: "The model" },
+      pipeline: { heading: "Before and after the auction" },
+      model: { heading: "How t0-beta works" },
       track: {
-        heading: "How good is it?",
-        lede: "The last 60 days, compared with what the auction actually cleared. Live since 27 September 2026; the days before were replayed with the production code.",
+        heading: "Forecast accuracy",
+        lede: "Published forecasts versus auction prices over 60 days. Since 13 December, t0-beta has produced the forecast on its own.",
       },
     },
     /*
@@ -39,9 +39,9 @@ export const content = {
      * PRICE_BOUNDS), experiments/qnn_de.py (fuel_cost), models/qh_shape.py.
      */
     netsModel: {
-      lede: "The forecast comes from t0-beta, a pretrained time-series model fine-tuned for this market. Until 12 December 2026 the forecast came from 24 neural networks of two kinds. The last two tabs describe them.",
+      lede: "We fine-tuned t0-beta on German day-ahead prices. It estimates a range of prices for each hour, then we adjust those ranges using the past year of forecast errors.",
       tabsAria: "Model",
-      tabs: { t0: "t0-beta · live", quantile: "Quantile network", jsu: "JSU network" },
+      tabs: { t0: "t0-beta", quantile: "Earlier quantile network", jsu: "Earlier JSU network" },
       /* Facts: the published model is "t0-beta fine-tuned ...
          recalibrated" (production/site.py T0FT_LABEL), from
          delivery day 2026-12-13; the fine-tuned weights are the t0-nofuel
@@ -274,21 +274,21 @@ export const content = {
       ogLocale: "de_DE",
     },
     hero: {
-      title: "Strompreise für morgen, Stunde für Stunde",
+      title: "Day-Ahead-Strompreise",
       nudge: "Einen Tag durchgehen",
     },
     sections: {
-      pipeline: { heading: "Ein Prognosetag" },
-      model: { heading: "Das Modell" },
+      pipeline: { heading: "Vor und nach der Auktion" },
+      model: { heading: "So funktioniert t0-beta" },
       track: {
-        heading: "Wie gut ist sie?",
-        lede: "Die letzten 60 Tage im Vergleich mit den tatsächlichen Auktionspreisen. Live seit dem 27. September 2026, die Tage davor mit dem Produktionscode nachgerechnet.",
+        heading: "Prognosegüte",
+        lede: "Die veröffentlichten Prognosen der letzten 60 Tage im Vergleich zu den Auktionspreisen. Seit dem 13. Dezember liefert t0-beta die Prognose allein.",
       },
     },
     netsModel: {
-      lede: "Die Prognose kommt von t0-beta, einem vortrainierten Zeitreihenmodell, nachtrainiert für diesen Markt. Bis zum 12. Dezember 2026 kam die Prognose von 24 neuronalen Netzen zweier Bauarten. Die letzten beiden Reiter beschreiben sie.",
+      lede: "Wir haben t0-beta mit deutschen Day-Ahead-Preisen nachtrainiert. Das Modell schätzt für jede Stunde eine Preisspanne. Wir kalibrieren sie anhand der Prognosefehler des letzten Jahres.",
       tabsAria: "Modell",
-      tabs: { t0: "t0-beta · live", quantile: "Quantil-Netz", jsu: "JSU-Netz" },
+      tabs: { t0: "t0-beta", quantile: "Früheres Quantil-Netz", jsu: "Früheres JSU-Netz" },
       t0: {
         points: [
           "Ein Transformer für Zeitreihen von The Forecasting Company, mit 256 Millionen Parametern und offenen Gewichten (Apache-2.0). Seine Autoren haben ihn auf vielen Zeitreihen vortrainiert.",
@@ -566,20 +566,15 @@ export const vizLabels: Record<Lang, Record<string, string>> = {
     pipeOutName: "hourly ranges",
     pipeOutMeta: "published before the auction",
     pipeStage1Title: "Data arrives",
-    pipeStage1Detail:
-      "Prices (ENTSO-E, gaps filled from SMARD) and official load forecasts for Germany and its neighbours. Two in-house models turn the ECMWF ensemble into wind, solar and demand forecasts. Holidays and weekdays come from the calendar. All stored hourly in UTC.",
+    pipeStage1Detail: "We combine prices, demand forecasts and calendar data with our own wind and solar estimates.",
     pipeStage2Title: "Forecast published",
-    pipeStage2Detail:
-      "The fine-tuned t0-beta reads past prices and these inputs and gives price ranges for every hour of tomorrow. The ranges are recalibrated on the last 365 days and published while the auction is still open. Quarter-hours are flat for now: each quarter equals its hour.",
+    pipeStage2Detail: "We publish hourly price ranges before the auction closes. Each quarter-hour uses the hourly value.",
     pipeStage3Title: "Gate closes",
-    pipeStage3Detail:
-      "Every input must be known by 12:00 on the day before delivery; tests enforce this.",
+    pipeStage3Detail: "Only data available by noon on the day before delivery can enter the forecast.",
     pipeStage4Title: "Prices are set",
-    pipeStage4Detail:
-      "The auction clears and the actual prices appear (blue curve). They are only used to score the forecast.",
+    pipeStage4Detail: "The blue line shows the auction prices we use to score the forecast.",
     pipeStage5Title: "Too late to use",
-    pipeStage5Detail:
-      "The official wind and solar forecast appears at 18:00, six hours after the gate. In 37 days of checks, ENTSO-E never had it before 12:00. The site makes its own from the morning weather run.",
+    pipeStage5Detail: "The official wind and solar forecast arrives six hours after the auction closes. That’s why we use our own weather models.",
 
     // --- LEAR weight-matrix explainer (#model-arch-root; not mounted since
     //     the three-model switch, kept for reference) ---
@@ -639,20 +634,15 @@ export const vizLabels: Record<Lang, Record<string, string>> = {
     pipeOutName: "Spannen pro Stunde",
     pipeOutMeta: "veröffentlicht vor Auktionsschluss",
     pipeStage1Title: "Daten treffen ein",
-    pipeStage1Detail:
-      "Preise (ENTSO-E, Lücken aus SMARD) und offizielle Lastprognosen für Deutschland und die Nachbarn. Zwei eigene Modelle machen aus dem ECMWF-Ensemble Wind-, Solar- und Lastprognosen. Feiertage und Wochentage kommen aus dem Kalender. Alles stündlich in UTC gespeichert.",
+    pipeStage1Detail: "Wir kombinieren Preise, Lastprognosen und Kalenderdaten mit eigenen Wind- und Solarprognosen.",
     pipeStage2Title: "Prognose veröffentlicht",
-    pipeStage2Detail:
-      "Das nachtrainierte t0-beta liest die früheren Preise und diese Eingaben und gibt Preisspannen für jede Stunde von morgen aus. Die Spannen werden auf den letzten 365 Tagen kalibriert und veröffentlicht, solange die Auktion noch läuft. Viertelstunden sind vorerst flach: Jede Viertelstunde entspricht ihrer Stunde.",
+    pipeStage2Detail: "Wir veröffentlichen die stündlichen Preisspannen vor Auktionsschluss. Alle vier Viertelstunden übernehmen den Stundenwert.",
     pipeStage3Title: "Auktionsschluss",
-    pipeStage3Detail:
-      "Jede Eingabe muss bis 12:00 am Vortag der Lieferung bekannt sein, Tests prüfen das.",
+    pipeStage3Detail: "Nur Daten, die bis Mittag am Vortag vorliegen, fließen in die Prognose ein.",
     pipeStage4Title: "Preise stehen fest",
-    pipeStage4Detail:
-      "Die Auktion ist abgeschlossen, die Preise stehen fest (blaue Kurve). Sie dienen nur der Bewertung.",
+    pipeStage4Detail: "Die blaue Linie zeigt die Auktionspreise, mit denen wir die Prognose vergleichen.",
     pipeStage5Title: "Zu spät veröffentlicht",
-    pipeStage5Detail:
-      "Die offizielle Wind- und Solarprognose erscheint um 18:00, sechs Stunden nach Auktionsschluss. An 37 geprüften Tagen lag sie auf ENTSO-E nie vor 12:00 vor. Die Seite erstellt deshalb eine eigene aus dem Morgenlauf des Wettermodells.",
+    pipeStage5Detail: "Die offizielle Wind- und Solarprognose kommt sechs Stunden nach Auktionsschluss. Daher nutzen wir eigene Wettermodelle.",
 
     // --- LEAR-Gewichtsmatrix-Explainer (#model-arch-root; seit dem Wechsel
     //     auf drei Modelle nicht eingebunden, zum Nachschlagen behalten) ---

@@ -225,7 +225,7 @@ const EXTRA = {
     min: "min",
     ctKwh: "≈ {v} ct/kWh wholesale",
     ctNote: "10\u00a0€/MWh = 1 ct/kWh",
-    likely: "likely range · 8 in 10 hours",
+    likely: "80% range",
     otherRanges: "ranges",
     mean30: "30-day mean",
     provisional: "provisional",
@@ -343,7 +343,7 @@ const EXTRA = {
     min: "Min.",
     ctKwh: "≈ {v} ct/kWh Großhandel",
     ctNote: "10\u00a0€/MWh = 1 ct/kWh",
-    likely: "wahrscheinliche Spanne · 8 von 10 Stunden",
+    likely: "80-%-Spanne",
     otherRanges: "Spannen",
     mean30: "Ø 30 Tage",
     provisional: "vorläufig",
@@ -418,7 +418,7 @@ const EXTRA = {
     reducedNote: "Perzentil-Datei fehlt. Angezeigt werden die in der Historie gespeicherten Spannen.",
     dayScores: "MAE {list}\u00a0€/MWh",
     // --- Diagramm-Optionen ---
-    probToggle: "Wahrscheinlichkeit für Preis über",
+    probToggle: "Chance auf Preis über",
     probInput: "Preisschwelle in Euro pro Megawattstunde",
     probTable: "Wahrscheinlichkeit, dass der Preis über {x}\u00a0€/MWh liegt",
     probCol: "Wahrsch.",
@@ -472,7 +472,7 @@ function exceedance(
   return { p: 1 - levels[n - 1] / 100, clip: "lo" };
 }
 
-const MONO = '10px "JetBrains Mono Variable", "JetBrains Mono", monospace';
+const MONO = '11px "JetBrains Mono Variable", "JetBrains Mono", monospace';
 const HOUR_MS = 3_600_000;
 const QUARTER_MS = 900_000;
 const pad2 = (k: number): string => String(k).padStart(2, "0");
@@ -942,8 +942,8 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
   });
   const dayShort = new Intl.DateTimeFormat(locale, {
     timeZone: "UTC",
-    day: "2-digit",
-    month: "2-digit",
+    day: "numeric",
+    month: "short",
   });
   /** "YYYY-MM-DD" → UTC-noon Date, immune to local-TZ day shifts. */
   const utcDay = (day: string): Date => new Date(`${day}T12:00:00Z`);
@@ -1155,8 +1155,8 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       if (x > v[iMax]) iMax = i;
     });
     const lowTpl = v[iMin] < 0 ? X.belowZero : X.cheapest;
-    const low = lowTpl.replace("{h}", hourText(hourAt(series[iMin].t))).replace("{v}", approx(v[iMin]));
-    const high = X.priciest.replace("{h}", hourText(hourAt(series[iMax].t))).replace("{v}", approx(v[iMax]));
+    const low = lowTpl.replace("{h}", whenFmt.format(new Date(series[iMin].t))).replace("{v}", approx(v[iMin]));
+    const high = X.priciest.replace("{h}", whenFmt.format(new Date(series[iMax].t))).replace("{v}", approx(v[iMax]));
     return `${low}, ${high}.`;
   }
 
@@ -1172,10 +1172,23 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
   }
 
   function heroTop(data: LatestPayload, series: { t: string; v: number }[]): void {
+    if (series.length) {
+      const first=series[0].t, end=new Date(Date.parse(series[series.length-1].t)+HOUR_MS).toISOString();
+      const label=el("div"); label.className="forecast-window";
+      // on a clock-change day the two ends are in different zones: name both
+      const z0 = tzAbbr(first);
+      const z1 = tzAbbr(end);
+      const from = whenFmt.format(new Date(first)) + (z0 === z1 ? "" : " " + z0);
+      label.append(
+        el("span", {}, X.market),
+        el("time", {}, from + " – " + whenFmt.format(new Date(end)) + " " + z1),
+      );
+      root.append(label);
+    }
     const line = takeaway(series);
     if (line) {
       const p = el("p", {}, line);
-      p.className = "lc-takeaway";
+      p.className = "sr-only";
       root.append(p);
       takeawayEl = p;
     }
@@ -1227,7 +1240,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       day: "numeric",
       month: "short",
     });
-    const parts = [dayFmt.format(utcDay(data.delivery_day)), X.market];
+    const parts: string[] = [];
     // name the model once the published block is the fine-tuned t0
     if (shown === "nets" && data.delivery_day >= T0FT_FROM) parts.push(modelName(shown, data.delivery_day));
     if (data.generated_utc) {
@@ -1536,7 +1549,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       item.append(swatch, document.createTextNode(label));
       legend.append(item);
     }
-    return legend;
+    legend.className="fan-key"; return legend;
   }
 
   /** Small segmented control (the 15-min toggle's look); onPick(i) on
@@ -1945,10 +1958,15 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
     let resCtl: { root: HTMLElement; set: (i: number) => void } | null = null;
     // the reveal plays once, on the hero's first paint — never on toggles
     let reveal = hero;
+    let expanded = !hero;
+    const central = spec.bands.find(b=>b.range===80);
+    optsSetup();
+    function optsSetup(){ chartBox.className="fan-plot";legendBox.className="fan-legend"; }
     const render = (): void => {
       // the y range covers every model the day carries (outer band,
       // median, prices), so switching model never rescales the chart
-      const outer = spec.bands[0];
+      const shownSpec = expanded || !central ? spec : {...spec,bands:[central]};
+      const outer = shownSpec.bands[0];
       const yVals: number[] = [];
       for (const k of avail) {
         for (const r of rowsFor(k)) {
@@ -1958,7 +1976,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       }
       const name = multi ? X.models[cur] : "";
       chartBox.replaceChildren();
-      buildFanChart(chartBox, rowsNow(), spec, name, yVals, {
+      buildFanChart(chartBox, rowsNow(), shownSpec, name, yVals, {
         height,
         heroClass: hero,
         reveal,
@@ -1968,7 +1986,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         } · ${mode === "q" && byModel[cur].quarters ? X.quarter : X.hourly} · ${X.ctNote}`,
       });
       reveal = false;
-      legendBox.replaceChildren(fanLegend(spec, name, hasActual));
+      legendBox.replaceChildren(fanLegend(shownSpec, name, hasActual));
       if (hero) {
         metaBox.replaceChildren(
           metaLine(data, hasActual || (data.hours ?? []).some((h) => h.actual !== null), cur),
@@ -2080,6 +2098,8 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
     xWrap.style.display = prefGet("prob") === "1" ? "inline-flex" : "none";
     const probGroup = el("span", { display: "inline-flex", alignItems: "center", gap: "0.6rem" });
     probGroup.append(probCheck, xWrap);
+    opts.className="fan-options";
+    if(hero && central && spec.bands.length>1) opts.append(check(lang==="de"?"Alle Spannen":"All ranges",false,v=>{expanded=v;render()}));
     opts.append(probGroup);
 
     /*
@@ -2195,8 +2215,14 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
     }
 
     parent.append(chartBox, legendBox);
-    if (hero) parent.append(metaBox);
-    parent.append(opts, probBox);
+    if(hero){
+      const toolbar=el("div");toolbar.className="fan-toolbar";toolbar.append(legendBox,opts);parent.append(toolbar,probBox,metaBox);
+      if (data[cur]?.flat_quarters && resCtl) {
+        const note=el("p",{},lang==="de"?"Alle vier Viertelstunden entsprechen dem Stundenwert.":"Each quarter-hour uses the hourly forecast.");
+        note.className="quarter-note";parent.append(note);
+        const update=()=>note.hidden=mode!=="q";update();resCtl.root.addEventListener("click",update);
+      }
+    } else parent.append(opts,probBox);
     render();
   }
 
@@ -2353,7 +2379,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       lo -= 1;
       hi += 1;
     }
-    const padV = (hi - lo) * 0.08;
+    const padV = (hi - lo) * (opts.heroClass ? 0.16 : 0.08);
     lo -= padV;
     hi += padV;
     const step = niceStep(hi - lo, 4);
@@ -2362,7 +2388,9 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       .map((r, i) => ({ i, ms: r.ms, h: hourAt(r.t), m: new Date(r.ms).getUTCMinutes() }))
       .filter((k) => k.i > 0 && k.m === 0 && k.h % 6 === 0);
 
-    const PAD = { l: 48, r: 14, t: 16, b: 26 };
+    const PAD = { l: 43, r: 16, t: 24, b: 30 };
+    const medians=rows.map(r=>r.qs[spec.med]);
+    const low=medians.indexOf(Math.min(...medians)), high=medians.indexOf(Math.max(...medians));
     let W = 0;
     let H = 0;
     let hover = -1;
@@ -2447,9 +2475,11 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       ctx.fillText("€/MWh", 2, 10);
 
       ctx.textAlign = "center";
-      for (const k of ticks) ctx.fillText(String(k.h), px(k.ms), H - 8);
+      const hh=(h:number)=>pad2(h)+(W>650?":00":"");
+      if(opts.heroClass)ctx.fillText(hh(hourAt(rows[0].t)),px(t0),H-8);
+      for (const k of ticks) ctx.fillText(hh(k.h), px(k.ms), H - 8);
       ctx.textAlign = "right";
-      ctx.fillText(tz, W, H - 8);
+      ctx.fillText(tz, W, 11);
 
       // bands, outermost first — opaque graded tints (the report's look),
       // each a smooth area: upper edge forward, lower edge back. During the
@@ -2506,6 +2536,27 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       ctx.globalAlpha = 1;
       ctx.lineWidth = 1;
 
+      if(opts.heroClass && hover<0 && pMed>.96 && low!==high) {
+        ctx.save();
+        ctx.globalAlpha=Math.min(1,(pMed-.96)*25);
+        ctx.font='600 '+(W<500?12:14)+'px "JetBrains Mono Variable",monospace';
+        ctx.textBaseline="middle";
+        for(const i of [low,high]){
+          const x=cx(i),y=py(medians[i]),dir=i===low?1:-1;
+          const time=berlinHM.format(new Date(rows[i].ms));
+          const label=time+"   "+fmt2.format(medians[i])+" €/MWh";
+          const half=ctx.measureText(label).width/2+7;
+          const tx=Math.max(PAD.l+half,Math.min(W-half-2,x));
+          const edge=outer && py(rows[i].qs[dir===1 ? outer.lo : outer.hi]);
+          const reach=Math.max(40,Math.abs((edge??y)-y)+19);
+          const ty=Math.max(27,Math.min(H-41,y+dir*reach));
+          ctx.strokeStyle=median;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x,ty-dir*10);ctx.stroke();
+          ctx.fillStyle=ground;ctx.beginPath();ctx.roundRect(tx-half,ty-13,2*half,26,4);ctx.fill();
+          ctx.fillStyle=median;ctx.textAlign="center";ctx.fillText(label,tx,ty);
+          priceDot(ctx,x,y,4.4,median,ground);
+        }
+        ctx.restore();
+      }
       if (hover >= 0) priceDot(ctx, cx(hover), py(rows[hover].qs[spec.med]), 3, median, ground);
     }
 
@@ -3309,7 +3360,17 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         );
       }
       r2.append(pair(X.sumQh, num(qh, `${fmt2.format(qh)} €/MWh`)));
-      box.append(r1, r1b, r2);
+      if (!multiDays && models.length===1 && comp.length){
+        const score=el("div");score.className="score";
+        const metric=(value:string,title:string,caption:string)=>{
+          const item=el("div");item.append(el("span",{},title),el("strong",{},value),el("small",{},caption));return item;
+        };
+        score.append(metric(fmt2.format(mean(comp.map(d=>d[models[0]]!.mae)))+" €/MWh",lang==="de"?"Mittlerer absoluter Fehler":"Mean absolute error",lang==="de"?comp.length+" reguläre Tage":comp.length+" regular days"),
+          metric(pct(cov*100),X.sumCov,lang==="de"?vals("cov80").length+" vollständige Tage":vals("cov80").length+" complete days"));
+        const extra=el("details");extra.className="score-more";
+        extra.append(el("summary",{},lang==="de"?"Weitere Kennzahlen":"More metrics"),r1b,r2);
+        box.replaceChildren(score,extra);
+      }else box.append(r1,r1b,r2);
       return box;
     }
 
@@ -3388,6 +3449,14 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       const barW = Math.max(1.5, ((W - PAD.l - PAD.r) / n) * 0.55);
       if (v2) {
         drawV2(accent, barW);
+        const scores=list.map(d=>barBlock(d)?.mae??-1);
+        const i=scores.indexOf(Math.max(...scores));
+        if(i>=0 && scores[i]>0 && hover<0){
+          ctx.textAlign=px(i)>W/2?"right":"left";
+          ctx.fillStyle=color("--color-text-primary");
+          const text=new Intl.DateTimeFormat(locale,{day:"numeric",month:"short",timeZone:"UTC"}).format(utcDay(list[i].day))+"   "+fmt2.format(scores[i])+" €";
+          ctx.fillText(text,px(i)+(px(i)>W/2?-8:8),Math.max(14,py(scores[i])+3));
+        }
       } else list.forEach((d, i) => {
         const active = i === hover || i === shown;
         ctx.fillStyle = active ? accent : d.post_gate ? orange : dim;
@@ -3410,7 +3479,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       ctx.fillStyle = dim;
       ctx.textAlign = "center";
       for (const i of [0, Math.floor((n - 1) / 2), n - 1]) {
-        const x = Math.min(Math.max(px(i), PAD.l + 16), W - 18);
+        const x = Math.min(Math.max(px(i), PAD.l + 16), W - 28);
         ctx.fillText(dayShort.format(utcDay(list[i].day)), x, H - 6);
       }
     }

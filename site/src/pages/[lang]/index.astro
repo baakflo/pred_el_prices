@@ -10,7 +10,7 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import NetDiagram from "../../components/NetDiagram.astro";
 import T0Diagram from "../../components/T0Diagram.astro";
-import { content, languages, siteConfig, type Lang } from "../../content/site";
+import { vizLabels, content, languages, siteConfig, type Lang } from "../../content/site";
 
 export function getStaticPaths() {
   return languages.map((lang) => ({ params: { lang } }));
@@ -39,8 +39,8 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
          scroll the reader is mid-way through anyway -->
     <div class="animate-on-scroll mt-2 hidden md:flex justify-center">
       <a
-        href="#pipeline"
-        aria-label={hero.nudge}
+        href="#track"
+        aria-label={sections.track.heading}
         class="nudge group flex items-center justify-center p-2 text-accent transition-transform hover:translate-y-1 motion-reduce:transition-none"
       >
         <!-- chevron: a triangle without its base -->
@@ -163,6 +163,11 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
     <header class="animate-on-scroll mb-8">
       <h2 class="text-fluid-h2 font-semibold text-text-primary">{sections.pipeline.heading}</h2>
     </header>
+    <ol class="timeline">
+    {[1,2,3,4,5].map(i=><li><time>{vizLabels[lang][("pipeCh"+i+"Time") as keyof typeof vizLabels.en]}</time><div>
+    <h3>{vizLabels[lang][("pipeStage"+i+"Title") as keyof typeof vizLabels.en]}</h3>
+    <p>{i===4?(lang==="en"?"We compare the published forecast with the auction prices.":"Wir vergleichen die Prognose mit den Auktionspreisen."):vizLabels[lang][("pipeStage"+i+"Detail") as keyof typeof vizLabels.en]}</p></div></li>)}
+    </ol>
     <div id="pipeline-root" data-lang={lang} class="animate-on-scroll"></div>
     <script>
       import { initPipelineViz } from "../../scripts/pipeline-viz";
@@ -197,14 +202,18 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
           <label for="nm-t-j">{netsModel.tabs.jsu}</label>
         </div>
         <div class="nm-panel nm-p-t">
-          <div class="nm-grid">
-            <T0Diagram labels={netsModel.t0.diagram} />
-            <ul class="nm-points">
-              {netsModel.t0.points.map((p) => (
-                <li>{p}</li>
-              ))}
-            </ul>
+          <div class="t0-intro">
+            <T0Diagram labels={netsModel.t0.diagram} lang={lang} />
+            <div class="test-result">
+              <h3>{lang==="en"?"What fine-tuning changed":"Effekt des Nachtrainings"}</h3>
+              <p>{lang==="en"?"On 354 held-out days, fine-tuning reduced pinball loss, a measure of error in the price ranges. Lower is better.":"An 354 unabhängigen Testtagen sank der Pinball-Verlust. Je kleiner dieser Wert, desto genauer sind die Preisspannen."}</p>
+              <div class="bench"><span>{lang==="en"?"Pretrained":"Vortrainiert"}</span><b>{lang==="en"?"4.59":"4,59"} €/MWh</b></div>
+              <div class="bench tuned"><span>{lang==="en"?"Fine-tuned":"Nachtrainiert"}</span><b>{lang==="en"?"4.23":"4,23"} €/MWh</b></div>
+            </div>
           </div>
+          <details class="training">
+          <summary>{lang==="en"?"Training, inputs and calibration":"Training, Eingaben und Kalibrierung"}</summary>
+          <ul class="nm-points">{netsModel.t0.points.map(p=><li>{p}</li>)}</ul>
           <div class="nm-grid nm-grid-2">
             <div>
               <h4 class="nm-sub">{netsModel.inputsTitle}</h4>
@@ -224,7 +233,7 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
               </ol>
             </div>
           </div>
-          <p class="nm-text nm-lear-note">{netsModel.t0.learNote}</p>
+          <p class="nm-text nm-lear-note">{netsModel.t0.learNote}</p></details>
         </div>
         {
           (["quantile", "jsu"] as const).map((k) => (

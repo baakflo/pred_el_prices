@@ -1,6 +1,7 @@
 ---
 import { ClientRouter } from "astro:transitions";
 import "../styles/global.css";
+import "../styles/refine.css";
 import Background from "../components/Background.astro";
 import BaakesLogo from "../components/BaakesLogo.astro";
 import PredictMark from "../components/PredictMark.astro";
@@ -119,6 +120,9 @@ const deUrl = new URL(`/de${currentPath}`, siteConfig.url).href;
           >
             <PredictMark size={34} />
           </a>
+          <nav class="section-nav" aria-label={ui.mainNav}>
+          {["live","track","pipeline","model"].map((key,i)=><a href={"#"+key}>{(lang==="en"?["Forecast","Accuracy","Auction","Model"]:["Prognose","Güte","Auktion","Modell"])[i]}</a>)}
+          </nav>
           <div class="flex items-center gap-4">
             <!-- EN/DE switcher, styled like the main site's: mono small caps,
                  active language on the accent background. -->
