@@ -1,0 +1,6 @@
+# GPU venv for train_ft.py / eval_ft.py / data_ft.py selftest (torch installed first, CUDA build).
+# data_ft.py build / build-cov and score_ft.py run in the project env instead.
+tfc-t0==0.5.0
+pandas>=2.2
+pyarrow>=15
+numpy>=1.26

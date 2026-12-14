@@ -29,6 +29,12 @@ def _qnn_replay(**params) -> dict:
     return qnn_replay.run(**params)
 
 
+def _t0_offset(**params) -> dict:
+    from pred_el_prices.experiments import t0_offset
+
+    return t0_offset.run(**params)
+
+
 def run(name: str, params: dict, runs_root: Path = Path("runs")) -> dict:
     from pred_el_prices.experiments import lear_de, lear_gbm_de, load_de, res_de
 
@@ -38,6 +44,7 @@ def run(name: str, params: dict, runs_root: Path = Path("runs")) -> dict:
         "qnn-de": _qnn_run,
         "qnn-tune": _qnn_tune,
         "qnn-replay": _qnn_replay,
+        "t0-offset": _t0_offset,
         "res-de": res_de.run,
         "load-de": load_de.run,
     }

@@ -33,28 +33,49 @@ Q_COLS = [f"q{round(q * 100):02d}" for q in QUANTILES]
 PRICE_BOUNDS = (-500.0, 4000.0)
 
 
-def load_days(dataset_path: str, train_start: str, exog_extra: list[str], neighbours: str = "rl"):
+# tightness=True appends these exog columns: the two percentiles are model inputs, z_de
+# (last) feeds the TightPath and backtest takes it out of exog before the design
+TIGHT_COLS = ["tight_de", "tight_nb", "z_de"]
+
+
+def load_days(
+    dataset_path: str,
+    train_start: str,
+    exog_extra: list[str],
+    neighbours: str = "rl",
+    fuels: bool = True,
+    tightness: bool = False,
+):
     """Contiguous full UTC days: prices (n, 24), exog (n, 24, k), fuels (n, 2), day index.
 
     `neighbours`: "rl" = summed neighbour residual load (load minus wind/solar
     forecasts; the wind/solar part publishes only at 18:00 D-1, so it is not
     available at the gate), "load" = summed neighbour load forecasts only (pre-gate).
+    `fuels=False`: no fuel columns needed (fuels comes back as (n, 0)).
+    `tightness`: append TIGHT_COLS to exog (see trailing_tightness).
     """
-    return days_from_frame(pd.read_parquet(dataset_path), train_start, exog_extra, neighbours)
+    return days_from_frame(
+        pd.read_parquet(dataset_path), train_start, exog_extra, neighbours, fuels, tightness
+    )
 
 
 def days_from_frame(
-    ds: pd.DataFrame, train_start: str, exog_extra: list[str], neighbours: str = "rl"
+    ds: pd.DataFrame,
+    train_start: str,
+    exog_extra: list[str],
+    neighbours: str = "rl",
+    fuels: bool = True,
+    tightness: bool = False,
 ):
     """load_days on an in-memory dataset (the production path builds it from the caches)."""
-    frame = _complete_days(ds, train_start, exog_extra, neighbours)
+    frame = _complete_days(ds, train_start, exog_extra, neighbours, fuels, tightness)
     days = pd.DatetimeIndex(sorted(set(frame.index.normalize())))
     gaps = (days[1:] - days[:-1]) != pd.Timedelta(days=1)
     if gaps.any():
         # keep the last contiguous stretch
         start = days[1:][gaps][-1]
         frame = frame[frame.index >= start]
-    return _arrays(frame, exog_extra)
+    return _arrays(frame, [*exog_extra, *TIGHT_COLS] if tightness else exog_extra)
 
 
 def stretches_from_frame(
@@ -78,25 +99,40 @@ def stretches_from_frame(
     ]
 
 
-def _complete_days(ds, train_start, exog_extra, neighbours):
-    """The hourly model frame, restricted to days with all 24 hours complete."""
-    ds = ds[ds.index >= pd.Timestamp(train_start, tz="UTC")]
-    frame = pd.DataFrame(index=ds.index)
-    frame["price"] = ds[PRICE_COL]
-    frame["load"] = ds["load_forecast_mw"]
-    frame["res"] = ds[RES_COLS].sum(axis=1, min_count=len(RES_COLS))
+def _neighbour_sum(ds, neighbours):
     cols = (
         NEIGHBOUR_COLS
         if neighbours == "rl"
         else [c.replace("rl_", "load_") for c in NEIGHBOUR_COLS]
     )
     # 0.6 % of neighbour hours are missing: carry the last published value forward
-    frame["rl_neighbours"] = ds[cols].ffill().sum(axis=1, min_count=len(cols))
+    return ds[cols].ffill().sum(axis=1, min_count=len(cols))
+
+
+def _complete_days(ds, train_start, exog_extra, neighbours, fuels=True, tightness=False):
+    """The hourly model frame, restricted to days with all 24 hours complete."""
+    full = ds
+    ds = ds[ds.index >= pd.Timestamp(train_start, tz="UTC")]
+    frame = pd.DataFrame(index=ds.index)
+    frame["price"] = ds[PRICE_COL]
+    frame["load"] = ds["load_forecast_mw"]
+    frame["res"] = ds[RES_COLS].sum(axis=1, min_count=len(RES_COLS))
+    frame["rl_neighbours"] = _neighbour_sum(ds, neighbours)
     for c in exog_extra:
         frame[c] = ds[c].ffill()
-    frame["ttf"] = ds["ttf_gas_eur_mwh"].ffill()
-    # gaps carry forward like TTF; 0 only before the source begins (2021-10), no back-fill
-    frame["eua"] = ds["eua_proxy_usd"].ffill().fillna(0.0)
+    if tightness:
+        # trailing windows reach back before train_start: the whole dataset is history
+        rl_de = full["load_forecast_mw"] - full[RES_COLS].sum(axis=1, min_count=len(RES_COLS))
+        de = trailing_tightness(rl_de)
+        frame["tight_de"] = de["pct"].reindex(frame.index)
+        frame["tight_nb"] = trailing_tightness(_neighbour_sum(full, neighbours))["pct"].reindex(
+            frame.index
+        )
+        frame["z_de"] = de["z"].reindex(frame.index)
+    if fuels:
+        frame["ttf"] = ds["ttf_gas_eur_mwh"].ffill()
+        # gaps carry forward like TTF; 0 only before the source begins (2021-10), no back-fill
+        frame["eua"] = ds["eua_proxy_usd"].ffill().fillna(0.0)
 
     frame = frame.dropna()
     sizes = frame.groupby(frame.index.normalize()).size()
@@ -109,8 +145,40 @@ def _arrays(frame, exog_extra):
     prices = frame["price"].to_numpy().reshape(-1, 24)
     exog_cols = ["load", "res", "rl_neighbours", *exog_extra]
     exog = np.stack([frame[c].to_numpy().reshape(-1, 24) for c in exog_cols], axis=2)
-    fuels = frame[["ttf", "eua"]].to_numpy().reshape(-1, 24, 2).mean(axis=1)
+    if "ttf" in frame:
+        fuels = frame[["ttf", "eua"]].to_numpy().reshape(-1, 24, 2).mean(axis=1)
+    else:
+        fuels = np.zeros((len(days), 0))
     return prices, exog, fuels, days, frame.index
+
+
+def trailing_tightness(s: pd.Series, window_days: int = 365, min_days: int = 28) -> pd.DataFrame:
+    """Each hour of `s` (hourly, UTC) against the hourly values of UTC days D-365 .. D-1,
+    without D-1's UTC hours 22-23 (local day D: the wind/solar part publishes after the
+    gate, as build_xy's gate-safe lag 1 drops them).
+
+    `pct`: share of window values <= the hour's value, in [0, 1] (above the window's
+    maximum: 1.0). `z`: (value - window median) / (window q99 - window median), not capped,
+    so it keeps growing past the historical maximum (TightPath input).
+    Day D itself is never in its own window, so other hours of D cannot move an hour's
+    value, and nothing after D can. Windows with fewer than `min_days` x 24 valid
+    hours (the start of the data) give NaN: those days drop out like incomplete days.
+    """
+    s = s.dropna().sort_index()
+    idx = s.index
+    values = s.to_numpy(dtype=float)
+    out = np.full((len(s), 2), np.nan)
+    day, two_hours = pd.Timedelta(days=1), pd.Timedelta(hours=2)
+    for d in pd.DatetimeIndex(sorted(set(idx.normalize()))):
+        lo, hi, start, end = idx.searchsorted([d - window_days * day, d - two_hours, d, d + day])
+        if hi - lo < min_days * 24 - 2:  # min_days whole days less the two dropped hours
+            continue
+        window = np.sort(values[lo:hi])
+        x = values[start:end]
+        med, q99 = np.quantile(window, [0.5, 0.99])
+        out[start:end, 0] = np.searchsorted(window, x, side="right") / len(window)
+        out[start:end, 1] = (x - med) / (q99 - med)
+    return pd.DataFrame(out, index=idx, columns=["pct", "z"])
 
 
 def design(prices, exog, fuels, days):
@@ -125,8 +193,46 @@ def fuel_cost(fuels: np.ndarray) -> np.ndarray:
     return np.maximum(20.0, 2.0 * fuels[:, 0] + 0.37 * fuels[:, 1])
 
 
-def _refit(x, y, row_days, start, end, config, seed, window_days=None):
-    """Fit on days up to start-2 (optionally the last `window_days` of them), predict [start, end)."""
+def level_scale(prices: np.ndarray, n: int) -> np.ndarray:
+    """Recent price level per day, EUR/MWh, floored at 20: median of the daily mean price
+    over days D-(n+1) .. D-2 of the contiguous `prices` (n_days, 24).
+
+    D-1 is excluded: its UTC hours 22-23 are the local day being auctioned. Warm-up:
+    with fewer than n earlier days the window holds those that exist; days 0 and 1 have
+    none and take day 0's mean. Those two days are never targets (the design starts at
+    day 7) and appear only as lags of later rows, so no row sees a price after its D-2.
+    """
+    daily = prices.mean(axis=1)
+    out = np.empty(len(daily))
+    for i in range(len(daily)):
+        out[i] = np.median(daily[max(0, i - n - 1) : max(1, i - 1)])
+    return np.maximum(20.0, out)
+
+
+def day_scale(mode: str, prices: np.ndarray, fuels: np.ndarray) -> np.ndarray:
+    """Per-day price unit for `mode`: "none", "fuel", "level28", "level7" (levelN)."""
+    if mode == "none":
+        return np.ones(len(prices))
+    if mode == "fuel":
+        return fuel_cost(fuels)
+    if mode.startswith("level"):
+        return level_scale(prices, int(mode[5:]))
+    raise ValueError(f"unknown scale {mode!r}")
+
+
+def _scale_mode(scale: str | None, fuel_scale: bool | None) -> str:
+    """`scale` wins; the older boolean `fuel_scale` maps to "fuel"/"none". Conflicts raise."""
+    if scale is None:
+        return "fuel" if fuel_scale else "none"
+    if fuel_scale is not None and fuel_scale != (scale == "fuel"):
+        raise ValueError(f"fuel_scale={fuel_scale} contradicts scale={scale!r}")
+    return scale
+
+
+def _refit(x, y, row_days, start, end, config, seed, window_days=None, z=None, w=None):
+    """Fit on days up to start-2 (optionally the last `window_days` of them), predict [start, end).
+
+    `z`, `w`: per-row TightPath inputs and hour weights (n_rows, 24), or None."""
     last_train = start - pd.Timedelta(days=2)
     train = row_days <= last_train
     if window_days is not None:
@@ -137,7 +243,12 @@ def _refit(x, y, row_days, start, end, config, seed, window_days=None):
     import torch
 
     torch.set_num_threads(1)
-    return start, fit_predict(x[train], y[train], x[test], 7, config, seed)
+    extra = {}
+    if z is not None:
+        extra.update(z_train=z[train], z_pred=z[test])
+    if w is not None:
+        extra["w_train"] = w[train]
+    return start, fit_predict(x[train], y[train], x[test], 7, config, seed, **extra)
 
 
 def run(
@@ -158,16 +269,30 @@ def run(
     n_jobs: int = -1,
     window_days: int | None = None,
     refit: str = "month",
-    fuel_scale: bool = False,
+    fuel_scale: bool | None = None,
     save_seeds: bool = False,
     head: str = "quantile",
     first_seed: int = 0,
+    neighbours: str = "rl",
+    scale: str | None = None,
+    fuel_inputs: bool = True,
+    tightness: bool = False,
+    tight_path: bool = False,
+    tight_weight: float = 1.0,
 ) -> dict:
     """`window_days`: rolling training window (None = expanding). `refit`: "month" or
     "week". `fuel_scale`: prices (target and lags) in units of that day's gas-plant
     marginal cost (fuel_cost); a positive per-day factor, so percentiles scale back
     exactly. `save_seeds`: also write seeds.npz (see backtest). `head`: "quantile"
     (99 non-crossing outputs) or a distribution, "jsu" / "normal" (models.qnn).
+
+    Model-rework options (docs/research/07-model-rework.md), defaults = the old behaviour:
+    `neighbours`: "rl" (not gate-safe) or "load" (see load_days). `scale`: "none",
+    "fuel", "level28", "level7" (day_scale); unset, `fuel_scale` decides. `fuel_inputs`:
+    TTF and EUA as inputs. `tightness`: trailing-year percentiles of the German and the
+    neighbour residual load as inputs. `tight_path`: TightPath on the output (needs
+    tightness). `tight_weight`: pinball weight of hours whose German percentile is
+    >= 0.95 (needs tightness; weights normalised to mean 1).
     """
     config = QNNConfig(
         hidden=hidden or [256, 256],
@@ -178,7 +303,9 @@ def run(
         max_epochs=max_epochs,
         patience=patience,
         head=head,
+        tight_path=tight_path,
     )
+    mode = _scale_mode(scale, fuel_scale)
     qdf = backtest(
         dataset_path,
         train_start,
@@ -188,11 +315,16 @@ def run(
         test_end,
         refit,
         window_days,
-        fuel_scale,
+        None,
         n_seeds,
         n_jobs,
         seed_path=out_dir / "seeds.npz" if save_seeds else None,
         first_seed=first_seed,
+        neighbours=neighbours,
+        scale=mode,
+        fuel_inputs=fuel_inputs,
+        tightness=tightness,
+        tight_weight=tight_weight,
     )
     qdf.to_parquet(out_dir / "quantiles.parquet")
     qdf[["q50", "actual"]].rename(columns={"q50": "qnn_median"}).to_parquet(
@@ -209,9 +341,16 @@ def run(
             "n_seeds": n_seeds,
             "window_days": window_days,
             "refit": refit,
-            "fuel_scale": fuel_scale,
+            "fuel_scale": mode == "fuel",
             "save_seeds": save_seeds,
             "first_seed": first_seed,
+            "test_end": test_end,
+            "neighbours": neighbours,
+            "scale": mode,
+            "fuel_inputs": fuel_inputs,
+            "tightness": tightness,
+            "tight_path": tight_path,
+            "tight_weight": tight_weight,
         },
         "overall": probabilistic_metrics(qdf, prices_all),
         "by_year": {},
@@ -234,12 +373,17 @@ def backtest(
     test_end: str | None,
     refit: str,
     window_days: int | None,
-    fuel_scale: bool,
+    fuel_scale: bool | None,
     n_seeds: int,
     n_jobs: int,
     verbose: int = 10,
     seed_path: Path | None = None,
     first_seed: int = 0,
+    neighbours: str = "rl",
+    scale: str | None = None,
+    fuel_inputs: bool = True,
+    tightness: bool = False,
+    tight_weight: float = 1.0,
 ) -> pd.DataFrame:
     """Percentile forecasts q01..q99 plus `actual`, hourly, from first_fit to test_end.
 
@@ -248,11 +392,27 @@ def backtest(
 
     `seed_path`: also save each seed's percentiles (EUR/MWh, before averaging) as an
     npz with `q` (n_seeds, n_hours, 99) and `index` (UTC ns), untrimmed by test_end.
+    The rework options are described in run; `config.tight_path` uses the z column.
     """
-    prices, exog, fuels, days, hours = load_days(dataset_path, train_start, exog_extra)
-    scale = fuel_cost(fuels) if fuel_scale else np.ones(len(days))
-    x, y, row_days = design(prices / scale[:, None], exog, fuels, days)
-    row_scale = scale[7:]
+    mode = _scale_mode(scale, fuel_scale)
+    if (config.tight_path or tight_weight != 1.0) and not tightness:
+        raise ValueError("tight_path and tight_weight need tightness=True")
+    need_fuels = fuel_inputs or mode == "fuel"
+    prices, exog, fuels, days, hours = load_days(
+        dataset_path, train_start, exog_extra, neighbours, need_fuels, tightness
+    )
+    z = w = None
+    if tightness:
+        z, exog = exog[7:, :, -1], exog[:, :, :-1]  # z feeds the path, not the body
+        if tight_weight != 1.0:
+            w = np.where(exog[7:, :, -2] >= 0.95, tight_weight, 1.0)  # -2: tight_de
+        if not config.tight_path:
+            z = None
+    day_scales = day_scale(mode, prices, fuels)
+    x, y, row_days = design(
+        prices / day_scales[:, None], exog, fuels if fuel_inputs else fuels[:, :0], days
+    )
+    row_scale = day_scales[7:]
 
     last = row_days.max() if test_end is None else pd.Timestamp(test_end, tz="UTC")
     starts = pd.date_range(pd.Timestamp(first_fit, tz="UTC"), last, freq=REFIT_FREQ[refit])
@@ -262,7 +422,7 @@ def backtest(
     if verbose:
         print(f"{len(starts)} refits x {n_seeds} seeds = {len(jobs)} fits, X {x.shape}", flush=True)
     results = Parallel(n_jobs=n_jobs, verbose=verbose)(
-        delayed(_refit)(x, y, row_days, s, e, config, k, window_days) for s, e, k in jobs
+        delayed(_refit)(x, y, row_days, s, e, config, k, window_days, z, w) for s, e, k in jobs
     )
 
     by_start: dict = {}
