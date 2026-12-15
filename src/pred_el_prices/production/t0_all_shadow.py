@@ -7,6 +7,9 @@ and eua), in its second fit: run refitB_20261103, training days through 2026-09-
 was published for delivery days 2026-12-13 to 2026-12-16. Same origin, context, horizon and quantile levels as the zero-shot shadow
 (production/t0_shadow.py); rows to `t0_nofuel_log/YYYY-MM.parquet`, fail-soft. The site
 publishes them recalibrated (production/mix.py, T0FT_SEED_NAME and `t0ft_block_days`).
+Each hourly row also carries the 15-minute shape of its hour (`qh_dev_0`..`qh_dev_3`,
+the nets' shape model on this model's own median, `quarter_devs`; NaN without a shape),
+from which the site builds the quarter-hours.
 
 The weights are a full state dict on top of the pinned base revision (`load_model`, which
 also checks the file's sha256); `predict()` runs unchanged. Rows, in the order the
@@ -47,7 +50,8 @@ from pred_el_prices.features.tso_areas import entsoe_de_series
 from pred_el_prices.pipeline import cache
 from pred_el_prices.pipeline.entsoe import resample_hourly
 from pred_el_prices.production import t0_shadow as T0
-from pred_el_prices.production.site import T0FT_LOG_DIR, _write_partitions
+from pred_el_prices.production.mix import QH_DEV, t0_history
+from pred_el_prices.production.site import T0FT_LOG_DIR, T0FT_SEED_NAME, _write_partitions
 
 ROWS = ["rl", "hol", "load", "wind_on", "wind_off", "solar",
         "sat", "sun", "mon", "bridge", "nb_sum"]  # fmt: skip
@@ -270,6 +274,27 @@ def forecast_day(model, delivery, prices, dataset, load_d, res_d, res_prev,
     return out
 
 
+def quarter_devs(out_dir, cache_dir, delivery, q50, res_parts, load_hourly) -> np.ndarray:
+    """The 15-minute shape of `delivery` (nets.quarter_shape) as (24 hours, 4 quarters)
+    float32 deviations from the hour, NaN without a shape. Its price feature is the
+    model's own raw hourly median: the PIT seed plus the standing log rows (t0_history)
+    before D, then `q50`. `load_hourly`: the DE load surrogate behind the evening edition
+    or a surrogate morning run; else the TSO 15-min load forecast. Never raises."""
+    try:
+        from pred_el_prices.production import nets
+
+        p_hist = t0_history(out_dir, T0FT_SEED_NAME, LOG_DIR)["q50"].astype(float)
+        qh = nets.QHInputs.from_cache(cache_dir)
+        shape = nets.quarter_shape(q50.astype(float), delivery, res_parts, p_hist, qh, load_hourly)
+        if shape is None:
+            print(f"t0-ft: no 15-min shape for {delivery:%Y-%m-%d}; quarters repeat the hour")
+        else:
+            return shape.to_numpy(dtype="float32").reshape(24, 4)
+    except Exception as e:  # noqa: BLE001 - the hourly rows stand without the shape
+        print(f"::warning::t0-ft: 15-min shape failed ({type(e).__name__}: {e})")
+    return np.full((24, 4), np.nan, dtype="float32")
+
+
 def t0_all_step(
     out_dir: Path,
     cache_dir: Path,
@@ -318,6 +343,12 @@ def t0_all_step(
         rows.insert(3, "checkpoint", name)
         rows.insert(4, "evening", bool(evening))
         rows.insert(5, "neighbour_surrogate", bool(evening))
+        dev = quarter_devs(
+            out_dir, cache_dir, delivery, rows["q50"], res_parts,
+            load_d if load_surrogate or evening else None,
+        )  # fmt: skip
+        for k, col in enumerate(QH_DEV):
+            rows[col] = dev[:, k]
         rows.index.name = "t"
         _write_partitions(Path(out_dir) / LOG_DIR, rows)
         print(f"t0-ft: {delivery:%Y-%m-%d} logged in {time.perf_counter() - t:.0f} s")

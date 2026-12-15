@@ -11,8 +11,9 @@ import pytest
 from pred_el_prices import daily_forecast
 from pred_el_prices.features.dataset import NEIGHBOUR_ZONES
 from pred_el_prices.pipeline import cache
+from pred_el_prices.production import site, t0_shadow
 from pred_el_prices.production import t0_all_shadow as T
-from pred_el_prices.production import t0_shadow
+from pred_el_prices.production.mix import QH_DEV
 from pred_el_prices.production.t0_shadow import Q_NAMES, RES_COLS
 from test_t0_shadow import TSO_POST_GATE, FakeT0, _dataset, _day, _Tensor
 
@@ -144,8 +145,9 @@ def test_step_logs_24_hours_with_checkpoint_name(tmp_path, monkeypatch, capsys):
     assert len(log) == 24 and (log["checkpoint"] == "t0_all_seed2").all()
     assert list(log.columns) == ["generated_utc", "weather_vintage", "load_surrogate",
                                  "checkpoint", "evening", "neighbour_surrogate", *Q_NAMES,
-                                 "median"]  # fmt: skip
+                                 "median", *QH_DEV]  # fmt: skip
     assert not log["evening"].any() and not log["neighbour_surrogate"].any()
+    assert log[QH_DEV].isna().all().all()  # an empty cache: no 15-min shape
     assert "t0-ft: 2026-07-15 logged" in capsys.readouterr().out
     assert T.logged(tmp_path, pd.Timestamp("2026-07-15", tz="UTC"))
     assert not T.logged(tmp_path, pd.Timestamp("2026-07-16", tz="UTC"))
@@ -189,6 +191,60 @@ def test_step_refuses_a_non_finite_forecast(tmp_path, monkeypatch, capsys):
     assert _step(tmp_path, monkeypatch, (_Const(float("nan")), "x")) is None
     assert "not finite" in capsys.readouterr().out
     assert not (tmp_path / T.LOG_DIR).exists()
+
+
+def _shape_stub(monkeypatch, shape):
+    """nets.quarter_shape replaced by `shape(*args)`; QHInputs not read from the cache.
+    Returns the list of the calls' arguments."""
+    pytest.importorskip("torch")  # production.nets loads the network code
+    from pred_el_prices.production import nets
+
+    seen = []
+    monkeypatch.setattr(nets.QHInputs, "from_cache", classmethod(lambda cls, c: "QH"))
+    monkeypatch.setattr(nets, "quarter_shape", lambda *a: seen.append(a) or shape(*a))
+    return seen
+
+
+@pytest.mark.parametrize("evening", [False, True])
+def test_step_logs_the_15_min_shape_of_its_own_median(tmp_path, monkeypatch, evening):
+    delivery = pd.Timestamp("2026-07-15", tz="UTC")
+    quarters = pd.date_range(delivery, periods=96, freq="15min")
+    dev = np.tile([-3.0, -1.0, 1.0, 3.0], 24) * np.repeat(np.arange(1.0, 25.0), 4)
+    seen = _shape_stub(monkeypatch, lambda *a: pd.Series(dev, index=quarters))
+    if evening:
+        from pred_el_prices.production import nets
+
+        monkeypatch.setattr(nets, "neighbour_load_surrogate", lambda f, c, d: _day(d, 77.0))
+    # the model's past raw medians: seed and log (the log wins), the day's own after them
+    past = pd.date_range(delivery - pd.Timedelta(days=3), periods=72, freq="1h")
+    seed = pd.DataFrame(1.0, index=past, columns=Q_NAMES)
+    seed.to_parquet(tmp_path / site.T0FT_SEED_NAME)
+    site._write_partitions(tmp_path / T.LOG_DIR, (seed.iloc[-24:] + 1).assign(generated_utc="g"))
+    rows = _step(tmp_path, monkeypatch, (FakeT0(), "x"), evening=evening)
+    q50, d, parts, p_hist, qh, load_hourly = seen[0]
+    assert d == delivery and qh == "QH" and (q50 == 50.0).all() and len(parts) == 24
+    assert (p_hist[past[:48]] == 1.0).all() and (p_hist[past[48:]] == 2.0).all()
+    # the evening edition (as a surrogate morning run) shapes on the DE load surrogate
+    assert (load_hourly == 2000.0).all() if evening else load_hourly is None
+    log = pd.read_parquet(tmp_path / T.LOG_DIR / "2026-07.parquet").loc[rows.index]
+    assert (log[QH_DEV].dtypes == "float32").all()
+    np.testing.assert_allclose(log[QH_DEV].to_numpy(), dev.reshape(24, 4))
+
+
+def test_the_shape_step_fails_soft_on_its_own(tmp_path, monkeypatch, capsys):
+    def broken(*a):
+        raise ValueError("no prices")
+
+    _shape_stub(monkeypatch, broken)
+    rows = _step(tmp_path, monkeypatch, (FakeT0(), "x"))
+    assert rows is not None and len(rows) == 24 and rows[QH_DEV].isna().all().all()
+    out = capsys.readouterr().out
+    assert "15-min shape failed (ValueError: no prices)" in out and "logged" in out
+    _shape_stub(monkeypatch, lambda *a: None)
+    rows = _step(tmp_path, monkeypatch, (FakeT0(), "x"))
+    assert rows is not None and rows[QH_DEV].isna().all().all()
+    assert "quarters repeat the hour" in capsys.readouterr().out
+    assert T.logged(tmp_path, pd.Timestamp("2026-07-15", tz="UTC"))
 
 
 def test_load_model_refuses_other_files_rows_and_bases(tmp_path):

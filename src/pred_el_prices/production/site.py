@@ -225,7 +225,7 @@ def by_day(log: pd.DataFrame) -> dict:
 # log flag -> published key; set only when true. "backfill" rows come from
 # `pep backfill-nets` (a replay, not a live forecast); evening/surrogates mark substitute
 # inputs. The last two exist on the t0/mix blocks' rows only (production/mix.site_days):
-# a mix whose nets and t0 came from different editions, t0 quarters without a nets shape.
+# a mix whose nets and t0 came from different editions, t0 quarters without a shape.
 NETS_FLAGS = {
     "backfill": "replay",
     "evening": "evening",

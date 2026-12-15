@@ -113,7 +113,7 @@ interface NetsLatest {
   mixed_editions?: boolean;
   nets_generated_utc?: string;
   t0_generated_utc?: string;
-  /* t0 only: quarters repeat the hourly value */
+  /* quarters repeat the hourly value (no 15-minute shape for the day) */
   flat_quarters?: boolean;
 }
 
@@ -2217,8 +2217,10 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
     parent.append(chartBox, legendBox);
     if(hero){
       const toolbar=el("div");toolbar.className="fan-toolbar";toolbar.append(legendBox,opts);parent.append(toolbar,probBox,metaBox);
-      if (data[cur]?.flat_quarters && resCtl) {
-        const note=el("p",{},lang==="de"?"Alle vier Viertelstunden entsprechen dem Stundenwert.":"Each quarter-hour uses the hourly forecast.");
+      if (resCtl) {
+        const note=el("p",{},data[cur]?.flat_quarters
+          ?(lang==="de"?"Alle vier Viertelstunden entsprechen dem Stundenwert.":"Each quarter-hour uses the hourly forecast.")
+          :(lang==="de"?"Die Viertelstunden sind eine Projektion aus der Stundenprognose.":"Quarter-hours are a projection from the hourly forecast."));
         note.className="quarter-note";parent.append(note);
         const update=()=>note.hidden=mode!=="q";update();resCtl.root.addEventListener("click",update);
       }

@@ -416,23 +416,26 @@ class QHInputs:
         )
 
 
-def quarter_forecast(
-    q_hourly: pd.DataFrame,
+def quarter_shape(
+    q50_hourly: pd.Series,
     delivery: pd.Timestamp,
     res_parts: pd.DataFrame,
     p_hist: pd.Series,
     qh: QHInputs,
     load_hourly: pd.Series | None = None,
-) -> tuple[pd.DataFrame, bool]:
-    """96 quarter-hour percentile rows; (frame, shaped). Without the delivery day's
-    15-min load forecast the hourly percentiles are repeated x4 (shaped=False).
+) -> pd.Series | None:
+    """The delivery day's 96 quarter-hour deviations from their hour (EUR/MWh, zero mean
+    within each hour): the median shape model refit on history through D-2. None without
+    the delivery day's 15-min load forecast or with too little training history.
 
-    `load_hourly` (the evening edition's DE load surrogate): no 15-min TSO load exists
-    for D yet, so the delivery day's quarter-hour load is this hourly series
-    interpolated through the hour centres (as own RES is), held flat at the edges.
+    `q50_hourly`: the day's hourly median forecast; `p_hist`: past hourly medians (the
+    shape's price feature). `load_hourly` (the evening edition's DE load surrogate): no
+    15-min TSO load exists for D yet, so the delivery day's quarter-hour load is this
+    hourly series interpolated through the hour centres (as own RES is), held flat at the
+    edges.
     """
     quarters = pd.date_range(delivery, periods=96, freq="15min")
-    p_hour = pd.concat([p_hist[p_hist.index < delivery].dropna(), q_hourly["q50"]])
+    p_hour = pd.concat([p_hist[p_hist.index < delivery].dropna(), q50_hourly])
 
     # gate-time inputs for the delivery day (as replay_page_data.py): the ramps need the
     # hour before and after; UTC 22-23 load from 24 h earlier; own RES held flat outside
@@ -452,7 +455,7 @@ def quarter_forecast(
     )
     if ld.reindex(quarters).isna().any():
         print(f"nets: no 15-min load forecast for {delivery:%Y-%m-%d}; hourly repeated x4")
-        return qh_shape.quarter_percentiles(q_hourly, pd.Series(0.0, index=quarters), Q_COLS), False
+        return None
     f_d = qh_shape.features(ld, solar, wind, p_hour).reindex(quarters)
 
     y = qh_shape.target(qh.price15)
@@ -461,8 +464,25 @@ def quarter_forecast(
     f_tr = f_all.loc[tr.intersection(y.index)].dropna()
     if len(f_tr) < 96 * MIN_PIT_DAYS:
         print(f"nets: {len(f_tr)} shape training quarters (no median history?); repeated x4")
+        return None
+    return qh_shape.fit_predict(f_tr, y, f_d)
+
+
+def quarter_forecast(
+    q_hourly: pd.DataFrame,
+    delivery: pd.Timestamp,
+    res_parts: pd.DataFrame,
+    p_hist: pd.Series,
+    qh: QHInputs,
+    load_hourly: pd.Series | None = None,
+) -> tuple[pd.DataFrame, bool]:
+    """96 quarter-hour percentile rows; (frame, shaped): the hourly percentiles shifted by
+    quarter_shape, clipped. Without a shape (no 15-min load forecast for the delivery day,
+    too little history) the hourly percentiles are repeated x4 (shaped=False)."""
+    shape = quarter_shape(q_hourly["q50"], delivery, res_parts, p_hist, qh, load_hourly)
+    if shape is None:
+        quarters = pd.date_range(delivery, periods=96, freq="15min")
         return qh_shape.quarter_percentiles(q_hourly, pd.Series(0.0, index=quarters), Q_COLS), False
-    shape = qh_shape.fit_predict(f_tr, y, f_d)
     q = qh_shape.quarter_percentiles(q_hourly, shape, Q_COLS)
     q[Q_COLS] = np.clip(q[Q_COLS].to_numpy(), *PRICE_BOUNDS)
     return q, True

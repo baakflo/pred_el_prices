@@ -36,7 +36,8 @@ From the t0-only cut-over (`pep forecast --t0ft-from`) the published forecast is
 fine-tuned t0 without fuel rows alone (t0ft_block_days): its standing log rows
 (`t0_nofuel_log/`), recalibrated by the same rule on its own history (the PIT seed
 `t0ft_pit_seed.parquet`, its fine-tuning run's out-of-sample forecasts, plus its log),
-quarters repeating the hour (`flat_quarters`), inside the site's `nets` block. No nets,
+quarters = the hours shifted by the 15-minute shape logged with them (t0_quarters; rows
+without it repeat the hour, `flat_quarters`), inside the site's `nets` block. No nets,
 no mix.
 """
 
@@ -68,6 +69,8 @@ from pred_el_prices.production.t0_shadow import LOG_DIR as T0_LOG_DIR
 from pred_el_prices.production.t0_shadow import Q_NAMES as T0_COLS
 
 PRICE_BOUNDS = (-500.0, 4000.0)  # SDAC limits, as experiments.qnn_de (restated: no torch)
+# the fine-tuned t0's logged 15-minute shape: quarter k of the hour minus the hour (median)
+QH_DEV = [f"qh_dev_{k}" for k in range(4)]
 WITH_T0, WITH_T0_ALL, NETS_ONLY = MIX_WITH_T0, MIX_WITH_T0_ALL, "nets"
 # carried from the nets rows: provenance and substitute-input flags, as in the nets log
 CARRY = [
@@ -354,6 +357,21 @@ def _mix_stands(mix: pd.DataFrame, nets: pd.DataFrame | None, recal: bool = Fals
     return str(nets_h["generated_utc"].iloc[0]) == str(h["nets_generated_utc"].iloc[0])
 
 
+def t0_quarters(t0: pd.DataFrame, h: pd.DataFrame) -> pd.DataFrame | None:
+    """Quarter-hour percentiles from the fine-tuned t0's logged 15-minute shape: each
+    hour's percentiles `h` shifted by its quarters' deviations (QH_DEV), sorted and
+    clipped as the nets' quarters are. None unless every hour has all four deviations
+    (the zero-shot t0 and older rows have none)."""
+    if not set(QH_DEV) <= set(t0.columns):
+        return None
+    dev = t0[QH_DEV].reindex(h.index).to_numpy(dtype=float)
+    if not np.isfinite(dev).all():
+        return None
+    q = np.repeat(h[Q_COLS].to_numpy(dtype=float), 4, axis=0) + dev.reshape(-1, 1)
+    idx = pd.date_range(h.index[0], periods=4 * len(h), freq="15min")
+    return pd.DataFrame(np.clip(np.sort(q, axis=1), *PRICE_BOUNDS), index=idx, columns=Q_COLS)
+
+
 def t0_site_rows(
     t0: pd.DataFrame, nets: pd.DataFrame | None, cal: T0Calibration | None = None
 ) -> pd.DataFrame:
@@ -364,22 +382,25 @@ def t0_site_rows(
     within-hour shape of the day, as for the mix (mix_quarters with t0 in the mix's place:
     nets_qh + t0_h - nets_h), from whichever nets edition stands: the shape is the nets'
     quarter-hour model around their own hour, not their forecast of the hour's level.
-    Without complete nets rows for the day the quarters repeat t0's hour (flagged
-    flat_quarters); t0 itself forecasts hours only.
+    Without complete nets rows the fine-tuned t0's logged shape is used (t0_quarters);
+    without either the quarters repeat t0's hour (flagged flat_quarters); t0 itself
+    forecasts hours only.
     """
     h, recal = t0_hourly(t0.sort_index(), cal)
     nets_hq = _complete(nets)
+    flat = False
     if nets_hq is not None:
         qh = mix_quarters(nets_hq[1], nets_hq[0], h)
-    else:
+    elif (qh := t0_quarters(t0, h)) is None:
         qh = h.reindex(pd.date_range(h.index[0], periods=4 * len(h), freq="15min"), method="ffill")
+        flat = True
     return _layout(
         h,
         qh,
         str(t0["generated_utc"].iloc[0]),
         evening=_flag(t0, "evening"),
         load_surrogate=_flag(t0, "load_surrogate"),
-        flat_quarters=nets_hq is None,
+        flat_quarters=flat,
         **({"t0_recal_days": recal} if recal is not None else {}),
     )
 
@@ -456,8 +477,9 @@ def t0ft_block_days(
 
     From `since` (UTC delivery day) on: the fine-tuned t0's standing log rows (complete
     days only) on the 99-level grid, recalibrated on its own history (seed + log, days
-    <= D-2, as the zero-shot t0's block) when `prices` are given, quarters = the hour
-    (`flat_quarters`), labelled T0FT_LABEL. A day from `since` on without such rows keeps
+    <= D-2, as the zero-shot t0's block) when `prices` are given, quarters from the
+    logged 15-minute shape (t0_quarters; the hour repeated, `flat_quarters`, without
+    it), labelled T0FT_LABEL. A day from `since` on without such rows keeps
     whatever `nets_block` holds for it (nothing once the nets no longer run: the day then
     shows LEAR alone). Earlier days keep `nets_block`'s rows. A day failing here keeps
     them too."""

@@ -335,7 +335,9 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
   DE load from LEAR's surrogate, neighbour load from `nets.neighbour_load_surrogate` (no
   network bundle needed), flagged. A pre-gate morning retry reruns it when no morning rows
   of it stand. Log: `site-state/site/t0_nofuel_log/YYYY-MM.parquet`, raw 21 levels, column
-  `checkpoint` = the run name.
+  `checkpoint` = the run name, and `qh_dev_0`..`qh_dev_3`: the nets' 15-minute shape
+  (`nets.quarter_shape`) fit at forecast time on its own raw medians (seed + log), NaN
+  without a shape. The evening edition shapes on the interpolated DE load surrogate.
 - **Recalibration**: as the zero-shot t0 (`T0Calibration`), on its own history: the seed
   `site-state/site/t0ft_pit_seed.parquet` (432 days: the out-of-sample forecasts of the
   fit through 2025-09-30 for 2025-10-01..2026-09-24, then the published fit's own
@@ -345,8 +347,9 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
 - **Site** (`--t0ft-from YYYY-MM-DD`, workflow variable `PEP_T0FT_FROM`, needs
   `--site-models nets`): from the cut-over day the `nets` block carries the fine-tuned t0
   on the 99-level grid, recalibrated, with `model` "t0-beta fine-tuned without fuel
-  prices, 21 levels on the 99-level grid, recalibrated", `flat_quarters: true` (quarters
-  repeat the hour), `t0_recal_days` and `t0_uncalibrated` when raw. No `trained_through`.
+  prices, 21 levels on the 99-level grid, recalibrated", quarters = the recalibrated hours
+  shifted by the logged shape, sorted and clipped (`mix.t0_quarters`; rows without it
+  repeat the hour, `flat_quarters: true`), `t0_recal_days` and `t0_uncalibrated` when raw. No `trained_through`.
   Earlier days keep what was published for them (`--primary mix --mix-from 2026-11-12`
   still applies to them). A day from the cut-over on without its rows (weights missing or
   the step failed) keeps whatever block it had, which is none once the networks no longer

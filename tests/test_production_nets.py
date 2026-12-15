@@ -9,6 +9,7 @@ pytest.importorskip("torch")
 from pred_el_prices.experiments import qnn_replay
 from pred_el_prices.experiments.qnn_de import Q_COLS, RES_COLS, days_from_frame
 from pred_el_prices.features.dataset import NEIGHBOUR_ZONES
+from pred_el_prices.models import qh_shape
 from pred_el_prices.models.qnn import QUANTILES, load_bundle, save_bundle
 from pred_el_prices.pipeline import cache
 from pred_el_prices.production import nets
@@ -338,6 +339,33 @@ class TestQuarters:
         # the learnt within-hour ramp: first quarter below the last in daytime hours
         noon = out.loc[d + pd.Timedelta(hours=12) : d + pd.Timedelta(hours=12, minutes=45), "q50"]
         assert noon.iloc[0] < noon.iloc[-1]
+
+    def test_the_forecast_is_the_hours_shifted_by_the_shape(self):
+        rng = np.random.default_rng(0)
+        q_idx = pd.date_range("2025-10-01", "2025-11-30 23:45", freq="15min", tz="UTC")
+        h_idx = pd.date_range("2025-10-01", "2025-11-30 23:00", freq="1h", tz="UTC")
+        load15 = pd.Series(50000 + 5000 * np.sin(np.arange(len(q_idx)) / 20), index=q_idx)
+        solar = pd.Series(np.clip(np.sin((h_idx.hour - 6) / 12 * np.pi), 0, None) * 2e4, h_idx)
+        wind = pd.Series(1e4 + rng.normal(0, 100, len(h_idx)), index=h_idx)
+        price15 = pd.Series(60 + 30 * (q_idx.minute / 15 - 1.5) + rng.normal(0, 1, len(q_idx)),
+                            index=q_idx)  # fmt: skip
+        qh = nets.QHInputs(load15, solar, wind, price15)
+        d = pd.Timestamp("2025-11-30", tz="UTC")
+        hours = pd.date_range(d, periods=24, freq="1h")
+        # the lowest levels sit at the price floor: the shift is clipped there
+        q_h = pd.DataFrame(np.tile(np.linspace(-500, 80, 99), (24, 1)), index=hours, columns=Q_COLS)
+        parts = pd.DataFrame(0.0, index=hours, columns=list(nets_res_cols()))
+        p_hist = pd.Series(60.0, index=h_idx)
+        shape = nets.quarter_shape(q_h["q50"], d, parts, p_hist, qh)
+        assert len(shape) == 96 and shape.index[0] == d
+        np.testing.assert_allclose(shape.groupby(shape.index.floor("h")).sum(), 0.0, atol=1e-9)
+        out, shaped = nets.quarter_forecast(q_h, d, parts, p_hist, qh)
+        want = np.clip(qh_shape.quarter_percentiles(q_h, shape, Q_COLS), -500.0, 4000.0)
+        assert shaped and (out["q01"] >= -500.0).all() and (out["q01"] == -500.0).any()
+        pd.testing.assert_frame_equal(out, want)
+        empty = pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"))
+        no_load = nets.QHInputs(empty, solar, wind, price15)
+        assert nets.quarter_shape(q_h["q50"], d, parts, p_hist, no_load) is None
 
     def test_without_the_15_min_load_the_hour_is_repeated(self):
         d = pd.Timestamp("2025-11-30", tz="UTC")

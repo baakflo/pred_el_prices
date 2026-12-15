@@ -14,6 +14,7 @@ from pred_el_prices import daily_forecast
 from pred_el_prices.daily_forecast import published_mix_step, write_site_json
 from pred_el_prices.production import mix, site
 from pred_el_prices.production import t0_all_shadow as T
+from pred_el_prices.production.site import Q_COLS
 from pred_el_prices.production.t0_shadow import LEVELS, Q_NAMES
 from test_site_v2 import _lear_log, _nets_log, _prices
 
@@ -272,3 +273,38 @@ def test_the_fine_tuned_t0_recalibrates_on_its_own_seed_and_log(tmp_path):
     assert int(rows["t0_recal_days"].iloc[0]) == 37  # seed days <= D-2
     raw = mix.t0ft_block_days({}, tmp_path, since, None)[since]
     assert "t0_recal_days" not in raw
+
+
+def test_the_fine_tuned_t0_quarters_follow_its_logged_shape(tmp_path):
+    old, new, partial = (pd.Timestamp(d, tz="UTC") for d in DAYS)
+    dev = np.tile([-3.0, -1.0, 1.0, 3.0], (24, 1)) * np.arange(1.0, 25.0)[:, None]
+    meta = {"generated_utc": "g", "evening": False, "load_surrogate": False}
+    # rows logged before the shape existed, then a day with it, then one with a gap
+    site._write_partitions(tmp_path / T.LOG_DIR, _t0(DAYS[0]).assign(**meta))
+    shaped = _t0(DAYS[1]).assign(**meta).astype({c: "float32" for c in Q_NAMES})
+    shaped[mix.QH_DEV] = dev.astype("float32")
+    gap = _t0(DAYS[2], shift=-600.0).assign(**meta)  # far below the floor
+    gap[mix.QH_DEV] = dev
+    site._write_partitions(tmp_path / T.LOG_DIR, pd.concat([shaped, gap]))
+    floor = mix.t0_quarters(gap, mix.t0_on_grid(gap))  # clipped as the nets' quarters
+    assert floor[Q_COLS].min().min() == -500.0 and (np.diff(floor, axis=1) >= 0).all()
+    gap.iloc[5, -1] = np.nan  # a later run of one hour without the shape
+    site._write_partitions(tmp_path / T.LOG_DIR, gap.iloc[5:6])
+    assert mix.read_t0(tmp_path, T.LOG_DIR)[mix.QH_DEV].loc[old].isna().all().all()
+    out = mix.t0ft_block_days({}, tmp_path, old, None)
+    for day in (old, partial):  # the hour repeated, as before
+        h, qh = out[day][out[day]["kind"] == "h"], out[day][out[day]["kind"] == "qh"]
+        assert out[day]["flat_quarters"].all()
+        np.testing.assert_array_equal(qh[Q_COLS].to_numpy(), np.repeat(h[Q_COLS].to_numpy(), 4, 0))
+    rows = out[new]
+    h, qh = rows[rows["kind"] == "h"], rows[rows["kind"] == "qh"]
+    assert not rows["flat_quarters"].any() and len(qh) == 96
+    np.testing.assert_array_equal(h[Q_COLS], mix.t0_on_grid(shaped).astype("float32"))
+    q = qh[Q_COLS].to_numpy(dtype=float)
+    assert (np.diff(q, axis=1) >= 0).all()
+    np.testing.assert_allclose(q.reshape(24, 4, -1).mean(axis=1), h[Q_COLS], atol=1e-3)
+    np.testing.assert_allclose(q[:, 49] - np.repeat(h["q50"].to_numpy(), 4), dev.ravel(), atol=1e-3)
+    # the site shows the 15-minute view of that day: no flat_quarters key
+    nets = mix.t0ft_block_days({}, tmp_path, new, None)[new]
+    prices = pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"))
+    assert "flat_quarters" not in site.latest_nets(nets, prices, prices)

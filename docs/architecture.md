@@ -75,8 +75,10 @@ the repository variable `PEP_TRAIN_NETS` is `true`.
    on, the `nets` block of the site data carries the fine-tuned t0: its 21
    levels on the 99-level grid, recalibrated on its own past forecasts (days up
    to D-2, the last 365 days; the seed `t0ft_pit_seed.parquet` holds
-   out-of-sample forecasts of the same recipe), quarter-hours repeating the
-   hour (`flat_quarters`). Earlier days keep what was published for them.
+   out-of-sample forecasts of the same recipe). Quarter-hours are the hours
+   shifted by the 15-minute shape logged with them (`qh_dev_0..3`); rows
+   without it repeat the hour (`flat_quarters`). Earlier days keep what was
+   published for them.
 4. Everything is pushed to the archive repo. The log of forecasts made before
    the gate is never rewritten.
 
