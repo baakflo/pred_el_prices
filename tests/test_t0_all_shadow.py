@@ -159,6 +159,39 @@ def test_step_logs_24_hours_with_checkpoint_name(tmp_path, monkeypatch, capsys):
     assert not T.logged(tmp_path, pd.Timestamp("2026-07-16", tz="UTC"))
 
 
+def test_shadow_weights_log_next_to_the_live_rows(tmp_path, monkeypatch, capsys):
+    ckpt = tmp_path / "soup.pt"
+    ckpt.write_bytes(b"x")
+    monkeypatch.setattr(
+        T, "SHADOWS", {"soup_log": (ckpt, "abc"), "gone_log": (tmp_path / "no.pt", "x")}
+    )
+    seen = []
+    monkeypatch.setattr(T, "load_model", lambda p, sha: seen.append((p, sha)) or (FakeT0(), "soup"))
+    rows = _step(tmp_path, monkeypatch, (FakeT0(), "live"))
+    assert seen == [(ckpt, "abc")] and not (tmp_path / "gone_log").exists()
+    log = pd.read_parquet(tmp_path / "soup_log" / "2026-07.parquet")
+    assert list(log.columns) == [*T.RUN_COLS, *Q_NAMES, "median"]
+    assert len(log) == 24 and (log["checkpoint"] == "soup").all()
+    assert list(log["generated_utc"]) == list(rows["generated_utc"]) and not log["evening"].any()
+    assert (pd.read_parquet(tmp_path / T.LOG_DIR / "2026-07.parquet")["checkpoint"] == "live").all()
+    assert "t0-ft shadow soup: logged" in capsys.readouterr().out
+
+
+def test_a_failing_shadow_costs_the_live_rows_nothing(tmp_path, monkeypatch, capsys):
+    ckpt = tmp_path / "soup.pt"
+    ckpt.write_bytes(b"x")
+    monkeypatch.setattr(T, "SHADOWS", {"soup_log": (ckpt, "abc")})
+
+    def boom(p, sha):
+        raise RuntimeError("checkpoint sha256 mismatch")
+
+    monkeypatch.setattr(T, "load_model", boom)
+    rows = _step(tmp_path, monkeypatch, (FakeT0(), "live"))
+    assert rows is not None and T.logged(tmp_path, pd.Timestamp("2026-07-15", tz="UTC"))
+    assert not (tmp_path / "soup_log").exists()
+    assert "::warning::t0-ft shadow soup_log failed" in capsys.readouterr().out
+
+
 def test_an_evening_run_is_not_a_standing_morning_forecast(tmp_path, monkeypatch):
     pytest.importorskip("torch")  # production.nets loads the network code
     from pred_el_prices.production import nets

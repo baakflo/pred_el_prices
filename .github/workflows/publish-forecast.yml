@@ -127,6 +127,10 @@ jobs:
             rm -f models/t0_nofuel.pt
             echo "::warning::no verified fine-tuned t0 weights; no model forecast today, LEAR only"
           fi
+          # Shadow weights (t0_all_shadow.SHADOWS, which checks the sha256): logged next to
+          # the published model, never published. A failed download only skips the shadow.
+          gh release download t0-nofuel --pattern t0_nofuel_soup3.pt --dir models --clobber \
+            || echo "::warning::no shadow weights t0_nofuel_soup3.pt"
 
       # Idempotent: if a pre-gate forecast for tomorrow is already logged, this
       # only refreshes the site JSON (fills in actuals). If the load forecast

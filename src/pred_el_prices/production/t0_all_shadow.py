@@ -62,6 +62,18 @@ DEFAULT_CHECKPOINT = Path("models/t0_nofuel.pt")
 # sha256 of the production file (`pep export-t0-checkpoint` on the run's step1500.pt); the
 # release `t0-nofuel` asset `t0_nofuel_r2.pt` and the workflow's download check carry it
 CHECKPOINT_SHA256 = "34167812b716b544ff9f5afc3cd3a1f0973f0d1ff3c867a4d7f2933980f64d11"
+# Shadow weights, log directory -> (file, sha256): forecast on the live run's inputs after
+# its rows are logged, hourly rows only. Nothing published reads these logs.
+# t0_soup3_log: the mean of the weights of three fits of the live recipe (seeds 20261103,
+# 20261104, 20261105, each at step 1500).
+SHADOWS = {
+    "t0_soup3_log": (
+        Path("models/t0_nofuel_soup3.pt"),
+        "bec5488b3072dfb27bd18d22d7f8b0d097d267c636ad5c00193b735f40821c29",
+    ),
+}
+RUN_COLS = ["generated_utc", "weather_vintage", "load_surrogate", "checkpoint", "evening",
+            "neighbour_surrogate"]  # fmt: skip
 H, DAY = T0.H, T0.DAY
 
 
@@ -296,6 +308,26 @@ def quarter_devs(out_dir, cache_dir, delivery, q50, res_parts, load_hourly) -> n
     return np.full((24, 4), np.nan, dtype="float32")
 
 
+def shadow_steps(out_dir: Path, live: pd.DataFrame, forecast) -> None:
+    """Every SHADOWS file that exists: its hourly forecast on the live run's inputs
+    (`forecast(model)`), with the live rows' run columns, appended to its own log.
+    Never raises."""
+    for log_dir, (path, sha256) in SHADOWS.items():
+        try:
+            if not Path(path).exists():
+                continue
+            t = time.perf_counter()
+            model, name = load_model(Path(path), sha256)
+            rows = forecast(model).astype("float32")
+            for k, col in enumerate(RUN_COLS):
+                rows.insert(k, col, name if col == "checkpoint" else live[col])
+            rows.index.name = "t"
+            _write_partitions(Path(out_dir) / log_dir, rows)
+            print(f"t0-ft shadow {name}: logged in {time.perf_counter() - t:.0f} s")
+        except Exception as e:  # noqa: BLE001 - a shadow may not cost the run anything
+            print(f"::warning::t0-ft shadow {log_dir} failed ({type(e).__name__}: {e})")
+
+
 def t0_all_step(
     out_dir: Path,
     cache_dir: Path,
@@ -355,6 +387,12 @@ def t0_all_step(
         rows.index.name = "t"
         _write_partitions(Path(out_dir) / LOG_DIR, rows)
         print(f"t0-ft: {delivery:%Y-%m-%d} logged in {time.perf_counter() - t:.0f} s")
+        shadow_steps(
+            out_dir, rows,
+            lambda m: forecast_day(
+                m, delivery, prices, dataset, load_d, res_parts, res_prev, gate, nb_sub
+            ),
+        )  # fmt: skip
         return rows
     except Exception as e:  # noqa: BLE001 - nothing here may cost LEAR the day
         print(f"::warning::t0-ft step failed ({type(e).__name__}: {e})")
