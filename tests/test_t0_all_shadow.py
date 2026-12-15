@@ -145,7 +145,13 @@ def test_step_logs_24_hours_with_checkpoint_name(tmp_path, monkeypatch, capsys):
     assert len(log) == 24 and (log["checkpoint"] == "t0_all_seed2").all()
     assert list(log.columns) == ["generated_utc", "weather_vintage", "load_surrogate",
                                  "checkpoint", "evening", "neighbour_surrogate", *Q_NAMES,
-                                 "median", *QH_DEV]  # fmt: skip
+                                 "median", *QH_DEV,
+                                 "own_wind_on_mw", "own_wind_off_mw", "own_solar_mw"]  # fmt: skip
+    own = _parts(pd.Timestamp("2026-07-15", tz="UTC"))
+    for row, col in T.PARTS.items():
+        np.testing.assert_allclose(
+            log[f"own_{row}_mw"].to_numpy(), own[col].reindex(log.index).to_numpy()
+        )
     assert not log["evening"].any() and not log["neighbour_surrogate"].any()
     assert log[QH_DEV].isna().all().all()  # an empty cache: no 15-min shape
     assert "t0-ft: 2026-07-15 logged" in capsys.readouterr().out

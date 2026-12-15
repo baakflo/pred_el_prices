@@ -9,7 +9,8 @@ was published for delivery days 2026-12-13 to 2026-12-16. Same origin, context, 
 publishes them recalibrated (production/mix.py, T0FT_SEED_NAME and `t0ft_block_days`).
 Each hourly row also carries the 15-minute shape of its hour (`qh_dev_0`..`qh_dev_3`,
 the nets' shape model on this model's own median, `quarter_devs`; NaN without a shape),
-from which the site builds the quarter-hours.
+from which the site builds the quarter-hours, and the run's own wind and solar forecast
+of the hour (`own_wind_on_mw`, `own_wind_off_mw`, `own_solar_mw`).
 
 The weights are a full state dict on top of the pinned base revision (`load_model`, which
 also checks the file's sha256); `predict()` runs unchanged. Rows, in the order the
@@ -349,6 +350,8 @@ def t0_all_step(
         )  # fmt: skip
         for k, col in enumerate(QH_DEV):
             rows[col] = dev[:, k]
+        for row, col in PARTS.items():  # the run's own RES forecast of D, as the model saw it
+            rows[f"own_{row}_mw"] = res_parts[col].reindex(rows.index).to_numpy(dtype="float32")
         rows.index.name = "t"
         _write_partitions(Path(out_dir) / LOG_DIR, rows)
         print(f"t0-ft: {delivery:%Y-%m-%d} logged in {time.perf_counter() - t:.0f} s")
