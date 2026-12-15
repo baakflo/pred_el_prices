@@ -45,15 +45,16 @@ export const content = {
       /* Facts: the published model is "t0-beta fine-tuned ...
          recalibrated" (production/site.py T0FT_LABEL), from
          delivery day 2026-12-13; the fine-tuned weights are the t0-nofuel
-         release of the code repo. Fine-tuning and test numbers from the
-         model-rework write-up (block D). Named as a third-party model; no
+         release of the code repo. Second fit from delivery day 2026-12-17
+         (docs/production_v2.md); test numbers: its replayed forecasts for
+         72 days, 2026-09-30..2026-12-11, against the zero-shot log. Named as a third-party model; no
          endorsement implied. */
       t0: {
         points: [
           "A transformer for time series by The Forecasting Company, with 256 million parameters and open weights (Apache-2.0). Its authors pretrained it on many series.",
           "It reads the past of the price and of the input rows in patches and outputs percentiles for the next hours.",
-          "Fine-tuned on German day-ahead prices: all weights, 1,259 days from October 2021 to March 2025, pinball loss. Training stopped on separate validation days. The weights are public on GitHub.",
-          "Test on 354 days it never saw, from October 2025 to September 2026: pinball loss 4.23 €/MWh after recalibration, against 4.59 for the same model without fine-tuning.",
+          "Fine-tuned on German day-ahead prices: all weights, 1,801 days from October 2021 to September 2026, pinball loss. The number of training steps was set on a separate validation year. The weights are public on GitHub.",
+          "Test on 72 days it never saw, from 30 September to 11 December 2026: pinball loss 7.52 €/MWh after recalibration, against 8.27 for the same model without fine-tuning.",
         ],
         inputs: [
           "Hourly prices of the past 8,192 hours, about 341 days",
@@ -293,8 +294,8 @@ export const content = {
         points: [
           "Ein Transformer für Zeitreihen von The Forecasting Company, mit 256 Millionen Parametern und offenen Gewichten (Apache-2.0). Seine Autoren haben ihn auf vielen Zeitreihen vortrainiert.",
           "Er liest die Vergangenheit des Preises und der Eingabezeilen in Abschnitten (Patches) und gibt Perzentile für die nächsten Stunden aus.",
-          "Nachtrainiert auf deutsche Day-Ahead-Preise: alle Gewichte, 1.259 Tage von Oktober 2021 bis März 2025, Pinball-Verlust. Das Training endete anhand separater Validierungstage. Die Gewichte sind auf GitHub öffentlich.",
-          "Test auf 354 Tagen, die das Modell nie gesehen hat, von Oktober 2025 bis September 2026: Pinball-Verlust 4,23 €/MWh nach der Kalibrierung, gegenüber 4,59 für dasselbe Modell ohne Nachtraining.",
+          "Nachtrainiert auf deutsche Day-Ahead-Preise: alle Gewichte, 1.801 Tage von Oktober 2021 bis September 2026, Pinball-Verlust. Die Zahl der Trainingsschritte wurde an einem separaten Validierungsjahr festgelegt. Die Gewichte sind auf GitHub öffentlich.",
+          "Test auf 72 Tagen, die das Modell nie gesehen hat, vom 30. September bis 11. Dezember 2026: Pinball-Verlust 7,52 €/MWh nach der Kalibrierung, gegenüber 8,27 für dasselbe Modell ohne Nachtraining.",
         ],
         inputs: [
           "Stündliche Preise der letzten 8.192 Stunden, etwa 341 Tage",
