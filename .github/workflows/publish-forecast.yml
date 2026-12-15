@@ -117,9 +117,10 @@ jobs:
         if: env.SLOT == '0915' || env.SLOT == '0950' || env.SLOT == '2135' || env.SLOT == ''
         env:
           GH_TOKEN: ${{ github.token }}
-          T0_SHA256: 245ab15f196f4c93e655afbaae726a14bc2c095f324a7947ee963c1ff1f2c7f4
+          T0_SHA256: 34167812b716b544ff9f5afc3cd3a1f0973f0d1ff3c867a4d7f2933980f64d11
         run: |
-          if gh release download t0-nofuel --pattern t0_nofuel.pt --dir models --clobber \
+          mkdir -p models
+          if gh release download t0-nofuel --pattern t0_nofuel_r2.pt --output models/t0_nofuel.pt --clobber \
               && echo "$T0_SHA256  models/t0_nofuel.pt" | sha256sum --check --status; then
             echo "t0_nofuel.pt verified"
           else

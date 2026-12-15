@@ -1,8 +1,10 @@
 """Forecast of t0-beta fine-tuned on 11 covariate rows without fuel prices: the published model.
 
-The fuel-free fine-tune of the t0 study (run s4_NOFUEL_full_lr3e-6, "D1": rows "ALL" of the
-earlier fine-tune without ttf and eua, training days through 2025-03-31, seed 20261103,
-best step 2200). Same origin, context, horizon and quantile levels as the zero-shot shadow
+The fuel-free fine-tune of the t0 study (rows "ALL" of the earlier fine-tune without ttf
+and eua), in its second fit: run refitB_20261103, training days through 2026-09-24, seed
+20261103, step 1500 (the step a fit through 2025-09-30 validated best on 2025-10-01..
+2026-09-24). The first fit (s4_NOFUEL_full_lr3e-6, "D1", through 2025-03-31, step 2200)
+was published for delivery days 2026-12-13 to 2026-12-16. Same origin, context, horizon and quantile levels as the zero-shot shadow
 (production/t0_shadow.py); rows to `t0_nofuel_log/YYYY-MM.parquet`, fail-soft. The site
 publishes them recalibrated (production/mix.py, T0FT_SEED_NAME and `t0ft_block_days`).
 
@@ -52,9 +54,9 @@ ROWS = ["rl", "hol", "load", "wind_on", "wind_off", "solar",
 PARTS = dict(zip(["wind_on", "wind_off", "solar"], RES_TARGETS, strict=True))
 LOG_DIR = T0FT_LOG_DIR
 DEFAULT_CHECKPOINT = Path("models/t0_nofuel.pt")
-# sha256 of the production file (`pep export-t0-checkpoint` on D1's best.pt); the
-# release `t0-nofuel` asset and the workflow's download check carry the same value
-CHECKPOINT_SHA256 = "245ab15f196f4c93e655afbaae726a14bc2c095f324a7947ee963c1ff1f2c7f4"
+# sha256 of the production file (`pep export-t0-checkpoint` on the run's step1500.pt); the
+# release `t0-nofuel` asset `t0_nofuel_r2.pt` and the workflow's download check carry it
+CHECKPOINT_SHA256 = "34167812b716b544ff9f5afc3cd3a1f0973f0d1ff3c867a4d7f2933980f64d11"
 H, DAY = T0.H, T0.DAY
 
 

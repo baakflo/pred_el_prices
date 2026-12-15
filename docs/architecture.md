@@ -32,7 +32,7 @@ its timing in its header.
     forecast logs, the recalibration seeds and the site data in
     `site-state/site/`.
 - **The release `t0-nofuel` on this repo** holds the model weights
-  (`t0_nofuel.pt`, t0-beta fine-tuned without fuel prices). The workflow
+  (`t0_nofuel_r2.pt`, t0-beta fine-tuned without fuel prices). The workflow
   checks its sha256. The older releases `models-latest` and `t0-all` are no
   longer read.
 - **A private repo** keeps daily snapshots of two commercial benchmark
@@ -63,7 +63,7 @@ the repository variable `PEP_TRAIN_NETS` is `true`.
 
 `publish-forecast.yml`, job `forecast`:
 
-1. Clone the archive repo. Download `t0_nofuel.pt` from the release and check
+1. Clone the archive repo. Download `t0_nofuel_r2.pt` from the release and check
    its sha256. The t0-beta base weights come from Hugging Face.
 2. `pep forecast` updates the caches and the feature table, then produces:
    - **LEAR**, the linear benchmark. It also fills the older top-level fields
@@ -74,8 +74,8 @@ the repository variable `PEP_TRAIN_NETS` is `true`.
 3. The site data is built from the logs. From the cut-over day `PEP_T0FT_FROM`
    on, the `nets` block of the site data carries the fine-tuned t0: its 21
    levels on the 99-level grid, recalibrated on its own past forecasts (days up
-   to D-2, the last 365 days; the seed `t0ft_pit_seed.parquet` holds the
-   out-of-sample forecasts of its fine-tuning run), quarter-hours repeating the
+   to D-2, the last 365 days; the seed `t0ft_pit_seed.parquet` holds
+   out-of-sample forecasts of the same recipe), quarter-hours repeating the
    hour (`flat_quarters`). Earlier days keep what was published for them.
 4. Everything is pushed to the archive repo. The log of forecasts made before
    the gate is never rewritten.

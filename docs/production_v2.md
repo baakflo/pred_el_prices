@@ -318,13 +318,17 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
 ## Published: the fine-tuned t0 alone (from `PEP_T0FT_FROM`)
 
 - **Model**: t0-beta fine-tuned on 11 covariate rows without fuel prices (rl, hol, load,
-  wind_on, wind_off, solar, sat, sun, mon, bridge, nb_sum; run `s4_NOFUEL_full_lr3e-6`,
-  training days through 2025-03-31, seed 20261103, best step 2200), code
+  wind_on, wind_off, solar, sat, sun, mon, bridge, nb_sum), code
   `production/t0_all_shadow.py`. The rows are built as for the 13-row fine-tune, without
-  ttf and eua.
-- **Weights**: release `t0-nofuel`, asset `t0_nofuel.pt` (1,022,556,235 bytes, sha256
-  `245ab15f196f4c93e655afbaae726a14bc2c095f324a7947ee963c1ff1f2c7f4`), made by
-  `pep export-t0-checkpoint` from the run's `best.pt`. The workflow checks the sha256 after
+  ttf and eua. Second fit, from delivery day 2026-12-17: run `refitB_20261103`, training
+  days through 2026-09-24, seed 20261103, step 1500 (the best validation step of a fit
+  through 2025-09-30, validated on 2025-10-01..2026-09-24). First fit, delivery days
+  2026-12-13 to 2026-12-16: run `s4_NOFUEL_full_lr3e-6`, training days through 2025-03-31,
+  best step 2200, asset `t0_nofuel.pt`, sha256
+  `245ab15f196f4c93e655afbaae726a14bc2c095f324a7947ee963c1ff1f2c7f4`.
+- **Weights**: release `t0-nofuel`, asset `t0_nofuel_r2.pt` (1,022,556,235 bytes, sha256
+  `34167812b716b544ff9f5afc3cd3a1f0973f0d1ff3c867a4d7f2933980f64d11`), made by
+  `pep export-t0-checkpoint` from the run's `step1500.pt`. The workflow checks the sha256 after
   the download and drops a file that fails; `load_model` checks it again, plus the rows
   and the base revision.
 - **Runs**: every forecast slot, both editions, with or without the networks. Evening:
@@ -333,9 +337,10 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
   of it stand. Log: `site-state/site/t0_nofuel_log/YYYY-MM.parquet`, raw 21 levels, column
   `checkpoint` = the run name.
 - **Recalibration**: as the zero-shot t0 (`T0Calibration`), on its own history: the seed
-  `site-state/site/t0ft_pit_seed.parquet` (the run's out-of-sample forecasts,
-  2025-09-01..2026-09-24, 384 days, `pep seed-t0-pit --quantiles
-  t0ft_s4_NOFUEL_full_lr3e-6.parquet --before 2026-09-25`) plus its log, which wins. Days
+  `site-state/site/t0ft_pit_seed.parquet` (432 days: the out-of-sample forecasts of the
+  fit through 2025-09-30 for 2025-10-01..2026-09-24, then the published fit's own
+  forecasts for 2026-09-25..2026-12-11, replayed from the archived morning states) plus
+  its log, which wins. The log's rows for 2026-12-12 to 2026-12-16 are the first fit's. Days
   <= D-2 in the trailing 365 days; raw below 28 PIT days.
 - **Site** (`--t0ft-from YYYY-MM-DD`, workflow variable `PEP_T0FT_FROM`, needs
   `--site-models nets`): from the cut-over day the `nets` block carries the fine-tuned t0

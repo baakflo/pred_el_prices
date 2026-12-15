@@ -139,7 +139,7 @@ repo, as the workflow does.
 
 ```
 git clone --depth 1 https://github.com/baakflo/pred_el_prices_weather_archive.git state
-gh release download t0-nofuel --pattern t0_nofuel.pt --dir models
+gh release download t0-nofuel --pattern t0_nofuel_r2.pt --output models/t0_nofuel.pt
 
 uv run --extra nn --extra t0 pep forecast \
   --cache-dir state/site-state/cache \
