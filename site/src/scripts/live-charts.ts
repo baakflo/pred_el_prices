@@ -155,6 +155,10 @@ interface FanSpec {
 interface HistoryDay {
   day: string;
   mae: number;
+  /* MAE of the weekly naive (the price of the same hour a week before) on
+     the day's cleared hours: the reference for rMAE. Absent on files
+     written before it was published. */
+  naive_mae?: number;
   /* Scored-hour count of a provisionally scored day (published since
      2026-08-28): under UTC delivery blocks the current day's last 1-2
      hours clear only in today's 12:00 auction, so all morning it sits at
@@ -3367,7 +3371,15 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         const metric=(value:string,title:string,caption:string)=>{
           const item=el("div");item.append(el("span",{},title),el("strong",{},value),el("small",{},caption));return item;
         };
-        score.append(metric(fmt2.format(mean(comp.map(d=>d[models[0]]!.mae)))+" €/MWh",lang==="de"?"Mittlerer absoluter Fehler":"Mean absolute error",lang==="de"?comp.length+" reguläre Tage":comp.length+" regular days"),
+        const maeText=fmt2.format(mean(comp.map(d=>d[models[0]]!.mae)))+" €/MWh";
+        // rMAE: the model's error over the weekly naive's on the same days
+        // (ratio of the two means); the MAE in €/MWh moves below it
+        const ref=comp.filter(d=>typeof d.naive_mae==="number");
+        const rmae=mean(ref.map(d=>d[models[0]]!.mae))/mean(ref.map(d=>d.naive_mae!));
+        const dayNote=lang==="de"?comp.length+" reguläre Tage":comp.length+" regular days";
+        score.append(Number.isFinite(rmae)
+            ?metric(fmt2.format(rmae),lang==="de"?"Fehler relativ zur Vorwochen-Prognose (rMAE)":"Error relative to last week's prices (rMAE)",dayNote+" · MAE "+maeText)
+            :metric(maeText,lang==="de"?"Mittlerer absoluter Fehler":"Mean absolute error",dayNote),
           metric(pct(cov*100),X.sumCov,lang==="de"?vals("cov80").length+" vollständige Tage":vals("cov80").length+" complete days"));
         const extra=el("details");extra.className="score-more";
         extra.append(el("summary",{},lang==="de"?"Weitere Kennzahlen":"More metrics"),r1b,r2);

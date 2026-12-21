@@ -172,6 +172,20 @@ def test_write_site_json_contract(tmp_path):
         assert all(round(h["actual"] - h["forecast"], 2) == 5.0 for h in d["hours"])
 
 
+def test_history_days_carry_the_weekly_naive_error(tmp_path):
+    log = _log(days=9, generated="2026-08-08T09:00:00+00:00")
+    log_path = tmp_path / "forecast_log.parquet"
+    log.to_parquet(log_path)
+    prices = (log["forecast"] + 5.0).iloc[: 8 * 24]  # rises by 100/215 an hour
+
+    write_site_json(tmp_path, log_path, prices)
+
+    days = {d["day"]: d for d in json.loads((tmp_path / "history.json").read_text())["days"]}
+    assert days["2026-08-08"]["naive_mae"] == round(168 * 100 / 215, 2)
+    # no price a week earlier: no reference, and the site shows the plain MAE
+    assert "naive_mae" not in days["2026-08-07"]
+
+
 def test_write_site_json_preserves_history_across_log_reseed(tmp_path):
     """Scored days already published must survive a forecast-log reseed;
     freshly scored days win over previously published values."""

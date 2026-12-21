@@ -507,11 +507,21 @@ def write_site_json(
                 blocks[model] = block
         return primary_of(d, blocks) | blocks
 
+    # The reference for the site's rMAE: the weekly naive (the price of the same hour a
+    # week before) on the day's hours that have cleared.
+    naive_err = (prices.shift(freq="168h").reindex(prices.index) - prices).abs()
+
+    def naive_for(d: str) -> dict:
+        hours = pd.date_range(pd.Timestamp(d, tz="UTC"), periods=24, freq="1h")
+        err = naive_err.reindex(hours).dropna()
+        return {"naive_mae": round(float(err.mean()), 2)} if len(err) else {}
+
     history = {
         "days": [
             {
                 "day": d,
                 "mae": m,
+                **naive_for(d),
                 **({"partial": partial[d]} if d in partial else {}),
                 **({"post_gate": True} if d in post_gate else {}),
                 **day_flags.get(d, {}),
