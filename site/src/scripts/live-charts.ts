@@ -3280,7 +3280,11 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
     // v2: the scale covers every model's MAE, so switching never rescales
     const barMax = (d: HistoryDay): number =>
       v2 ? Math.max(0, ...MODEL_KEYS.map((k) => (d[k] ? rv(d, d[k]!.mae) : 0))) : d.mae;
-    const hi = (Math.max(...list.map(barMax)) || 1) * 1.15;
+    const top = (Math.max(...list.map(barMax)) || 1) * 1.15;
+    // rMAE: a day the naive happened to hit can run to 2 and more and would
+    // flatten every other bar; the scale stops at 1.25, a taller bar is cut
+    // there and its label carries the value
+    const hi = rel ? Math.min(top, 1.25) : top;
     const step = niceStep(hi, 3);
     // rMAE ticks are fractions (0.5, 1, 1.5), the MAE's whole euros
     const tickFmt = rel ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }) : fmt0;
@@ -3294,7 +3298,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       draw();
     });
     const px = (i: number): number => PAD.l + ((W - PAD.l - PAD.r) * (i + 0.5)) / n;
-    const py = (v: number): number => H - PAD.b - ((H - PAD.t - PAD.b) * v) / hi;
+    const py = (v: number): number => H - PAD.b - ((H - PAD.t - PAD.b) * Math.min(v, hi)) / hi;
 
     /*
      * v2 headline: each model's mean MAE on the SAME days — days every
@@ -3511,7 +3515,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         if(i>=0 && scores[i]>0 && hover<0){
           ctx.textAlign=px(i)>W/2?"right":"left";
           ctx.fillStyle=color("--color-text-primary");
-          const text=new Intl.DateTimeFormat(locale,{day:"numeric",month:"short",timeZone:"UTC"}).format(utcDay(list[i].day))+"   "+fmt2.format(scores[i])+(rel?"":" €");
+          const text=new Intl.DateTimeFormat(locale,{day:"numeric",month:"short",timeZone:"UTC"}).format(utcDay(list[i].day))+"   "+fmt2.format(scores[i])+(rel?(scores[i]>hi?" ↑":""):" €");
           ctx.fillText(text,px(i)+(px(i)>W/2?-8:8),Math.max(14,py(scores[i])+3));
         }
       } else list.forEach((d, i) => {
