@@ -507,14 +507,8 @@ def write_site_json(
                 blocks[model] = block
         return primary_of(d, blocks) | blocks
 
-    # The reference for the site's rMAE: the weekly naive (the price of the same hour a
-    # week before) on the day's hours that have cleared.
-    naive_err = (prices.shift(freq="168h").reindex(prices.index) - prices).abs()
-
     def naive_for(d: str) -> dict:
-        hours = pd.date_range(pd.Timestamp(d, tz="UTC"), periods=24, freq="1h")
-        err = naive_err.reindex(hours).dropna()
-        return {"naive_mae": round(float(err.mean()), 2)} if len(err) else {}
+        return _naive_mae(prices, d)
 
     history = {
         "days": [
@@ -539,6 +533,18 @@ def write_site_json(
         out_dir, lear_days, model_days, published, post_gate, day_flags, prices, prices_qh,
         primary_of,
     )  # fmt: skip
+
+
+def _naive_mae(prices: pd.Series, d: str) -> dict:
+    """The reference for the site's rMAE: {"naive_mae": ...} for delivery day `d`.
+
+    The weekly naive is the price of the same hour a week before; its mean absolute
+    error is taken over the day's 24 UTC hours that have both prices. Empty when none.
+    """
+    hours = pd.date_range(pd.Timestamp(d, tz="UTC"), periods=24, freq="1h")
+    err = prices.reindex(hours - pd.Timedelta(hours=168)).set_axis(hours) - prices.reindex(hours)
+    err = err.abs().dropna()
+    return {"naive_mae": round(float(err.mean()), 2)} if len(err) else {}
 
 
 def _lear_day(day: pd.Timestamp, hours: pd.DataFrame, prices: pd.Series) -> dict:
@@ -635,6 +641,7 @@ def _write_day_files(
         else:
             v1, score = {"delivery_day": key}, {"mae": None}
         payload = {**v1, "schema": 2, "levels": nets_site.SITE_LEVELS, **score}
+        payload |= _naive_mae(prices, key)
         blocks = {}
         for model, days_of in model_days.items():
             if day in days_of:

@@ -53,6 +53,8 @@ interface LatestPayload {
   /* Honesty flags published since 2026-08-27; absent in older payloads. */
   pre_gate?: boolean;
   weather_vintage?: string;
+  /* Per-day files only: the weekly naive's MAE (see HistoryDay). */
+  naive_mae?: number;
   /* Published since 2026-08-31: the evening edition (built the night
      before from the 12Z run + load surrogate, replaced by the morning
      run) and the load-surrogate fallback (ENTSO-E outage). */
@@ -269,6 +271,10 @@ const EXTRA = {
     histAriaV2:
       "Daily mean absolute error of the headline forecast, last 60 days. Select a day for details. Table follows.",
     histTableV2: "Daily mean absolute error per model, euro per megawatt hour",
+    histAriaRel:
+      "Daily error of the headline forecast relative to last week's prices (rMAE), last 60 days. Select a day for details. Table follows.",
+    histTableRel: "Daily error relative to last week's prices (rMAE) per model; 1 is the level of last week's prices",
+    naiveLine: "naive",
     headline: "headline",
     headlineBars: "headline forecast",
     since: "since",
@@ -385,6 +391,10 @@ const EXTRA = {
     histAriaV2:
       "Mittlerer absoluter Fehler der Hauptprognose pro Tag, letzte 60 Tage. Tag wählen für Details. Tabelle folgt.",
     histTableV2: "Mittlerer absoluter Fehler pro Tag und Modell, Euro pro Megawattstunde",
+    histAriaRel:
+      "Täglicher Fehler der Hauptprognose relativ zur Vorwochen-Prognose (rMAE), letzte 60 Tage. Tag auswählen für Details. Tabelle folgt.",
+    histTableRel: "Täglicher Fehler relativ zur Vorwochen-Prognose (rMAE) pro Modell; 1 ist das Niveau der Vorwoche",
+    naiveLine: "naiv",
     headline: "Hauptprognose",
     headlineBars: "Hauptprognose",
     since: "seit",
@@ -2645,6 +2655,22 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
        `post_gate`, which flagged LEAR backtest seeds — are not drawn in v2.
        A history with no model block anywhere renders exactly as v1. */
     const v2 = list.some((d) => MODEL_KEYS.some((k) => d[k]));
+    /* rMAE (the day's MAE over the weekly naive's) replaces the MAE in €/MWh
+       when every scored day carries its reference; one unit per chart. An
+       older data file without it keeps the plain MAE. */
+    const rel =
+      v2 &&
+      list.every(
+        (d) =>
+          !MODEL_KEYS.some((k) => d[k]) || (typeof d.naive_mae === "number" && d.naive_mae > 0),
+      );
+    /** A day's score on the strip's scale: rMAE when `rel`, else the MAE. */
+    const rv = (d: HistoryDay, mae: number): number => (rel ? mae / d.naive_mae! : mae);
+    /** Score text: "rMAE 0.31" (+ the MAE as secondary) or "MAE 9.26 €/MWh". */
+    const scoreText = (d: HistoryDay, mae: number, withMae = true): string =>
+      rel
+        ? `rMAE ${fmt2.format(rv(d, mae))}${withMae ? ` · MAE ${fmt2.format(mae)} €/MWh` : ""}`
+        : `MAE ${fmt2.format(mae)} €/MWh`;
     /** The models the 60 days carry at all, in display order. */
     const present = MODEL_KEYS.filter((k) => list.some((d) => d[k]));
     const multiList = present.length > 1;
@@ -2755,6 +2781,12 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       stripCol.append(stat);
     }
 
+    // what the bars show, when it is not the plain MAE the summary names
+    if (rel) {
+      stripCol.append(
+        el("p", { ...monoLine, marginTop: "0.75rem" }, `${L.last60Days} · ${L.relativeError}`),
+      );
+    }
     const wrap = el("div", { position: "relative", marginTop: "0.75rem" });
     const canvas = el("canvas", {
       display: "block",
@@ -2766,6 +2798,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
     canvas.setAttribute("role", "img");
     const stripAria = (): string => {
       const s = histSel();
+      if (rel) return X.histAriaRel;
       return !v2 ? X.histAria : s && multiList ? X.histAriaModel.replace("{m}", X.models[s]) : X.histAriaV2;
     };
     canvas.setAttribute("aria-label", stripAria());
@@ -2849,9 +2882,9 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         fallbackLabel(d) ? ` (${fallbackLabel(d)})` : ""
       }`;
     /** v2: one model's MAE on a day, with its provenance flags. */
-    const modelMae = (b: NetsDay | undefined): string =>
+    const modelMae = (b: NetsDay | undefined, d: HistoryDay): string =>
       b
-        ? `${fmt2.format(b.mae)}${b.replay ? ` (${X.replayTag})` : ""}${
+        ? `${fmt2.format(rv(d, b.mae))}${b.replay ? ` (${X.replayTag})` : ""}${
             b.evening ? ` (${X.eveningLegend})` : b.load_surrogate ? ` (${X.surrogateLegend})` : ""
           }`
         : "—";
@@ -2860,22 +2893,26 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
     stripCol.append(
       v2
         ? dataTable(
-            X.histTableV2,
+            rel ? X.histTableRel : X.histTableV2,
             [
               X.colDay,
               ...(multiList ? [X.colHeadline] : []),
-              ...present.map((k) => `MAE ${X.models[k]}`),
+              ...present.map((k) => `${rel ? "rMAE" : "MAE"} ${X.models[k]}`),
+              ...(rel ? ["MAE €/MWh"] : []),
             ],
             list.map((d) => {
               const k = dayHead(d);
               return [
                 dayLong.format(utcDay(d.day)),
                 ...(multiList
-                  ? [k ? `${X.models[k]} ${fmt2.format(d[k]!.mae)}${provTag(d)}` : X.beforeGoLive]
+                  ? [k ? `${X.models[k]} ${fmt2.format(rv(d, d[k]!.mae))}${provTag(d)}` : X.beforeGoLive]
                   : []),
                 ...present.map((m) =>
-                  !k && !multiList ? X.beforeGoLive : `${modelMae(d[m])}${!multiList ? provTag(d) : ""}`,
+                  !k && !multiList
+                    ? X.beforeGoLive
+                    : `${modelMae(d[m], d)}${!multiList ? provTag(d) : ""}`,
                 ),
+                ...(rel ? [k ? fmt2.format(d[k]!.mae) : "—"] : []),
               ];
             }),
           )
@@ -3061,12 +3098,16 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       let base: string;
       if (v2) {
         const ms = MODEL_KEYS.filter((k) => d[k]);
-        base = ms.length
-          ? X.dayScores.replace(
-              "{list}",
-              ms.map((k) => `${modelName(k, d.day)} ${fmt2.format(d[k]!.mae)}`).join(" · "),
-            )
-          : X.beforeGoLive;
+        base = !ms.length
+          ? X.beforeGoLive
+          : rel
+            ? ms
+                .map((k) => `${modelName(k, d.day)} ${scoreText(d, d[k]!.mae)}`)
+                .join(" · ")
+            : X.dayScores.replace(
+                "{list}",
+                ms.map((k) => `${modelName(k, d.day)} ${fmt2.format(d[k]!.mae)}`).join(" · "),
+              );
       } else {
         base = `MAE ${fmt2.format(d.mae)} €/MWh`;
       }
@@ -3238,9 +3279,11 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
     const n = list.length;
     // v2: the scale covers every model's MAE, so switching never rescales
     const barMax = (d: HistoryDay): number =>
-      v2 ? Math.max(0, ...MODEL_KEYS.map((k) => d[k]?.mae ?? 0)) : d.mae;
+      v2 ? Math.max(0, ...MODEL_KEYS.map((k) => (d[k] ? rv(d, d[k]!.mae) : 0))) : d.mae;
     const hi = (Math.max(...list.map(barMax)) || 1) * 1.15;
     const step = niceStep(hi, 3);
+    // rMAE ticks are fractions (0.5, 1, 1.5), the MAE's whole euros
+    const tickFmt = rel ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }) : fmt0;
     const PAD = { l: 48, r: 14, t: 12, b: 22 };
     let W = 0;
     let H = 0;
@@ -3414,7 +3457,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         ctx.fillStyle = accent;
         ctx.strokeStyle = accent;
         ctx.globalAlpha = i === shown ? (pinned ? 1 : 0.9) : i === hover ? 0.9 : 0.4;
-        const y = py(b.mae);
+        const y = py(rv(d, b.mae));
         if (d.partial !== undefined) {
           ctx.strokeRect(x + 0.5, y + 0.5, Math.max(1, barW - 1), py(0) - y - 1);
         } else if (b.replay) {
@@ -3450,10 +3493,10 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         ctx.moveTo(PAD.l, py(v));
         ctx.lineTo(W - PAD.r, py(v));
         ctx.stroke();
-        ctx.fillText(fmt0.format(v), PAD.l - 8, py(v) + 3);
+        ctx.fillText(tickFmt.format(v), PAD.l - 8, py(v) + 3);
       }
       ctx.textAlign = "left";
-      ctx.fillText("€/MWh", 2, 10);
+      ctx.fillText(rel ? "rMAE" : "€/MWh", 2, 10);
 
       // thin bars; the day on display in the slot (and the hovered day) in
       // accent — the accent bar visibly walks the strip while it cycles.
@@ -3463,12 +3506,12 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       const barW = Math.max(1.5, ((W - PAD.l - PAD.r) / n) * 0.55);
       if (v2) {
         drawV2(accent, barW);
-        const scores=list.map(d=>barBlock(d)?.mae??-1);
+        const scores=list.map(d=>{const b=barBlock(d);return b?rv(d,b.mae):-1;});
         const i=scores.indexOf(Math.max(...scores));
         if(i>=0 && scores[i]>0 && hover<0){
           ctx.textAlign=px(i)>W/2?"right":"left";
           ctx.fillStyle=color("--color-text-primary");
-          const text=new Intl.DateTimeFormat(locale,{day:"numeric",month:"short",timeZone:"UTC"}).format(utcDay(list[i].day))+"   "+fmt2.format(scores[i])+" €";
+          const text=new Intl.DateTimeFormat(locale,{day:"numeric",month:"short",timeZone:"UTC"}).format(utcDay(list[i].day))+"   "+fmt2.format(scores[i])+(rel?"":" €");
           ctx.fillText(text,px(i)+(px(i)>W/2?-8:8),Math.max(14,py(scores[i])+3));
         }
       } else list.forEach((d, i) => {
@@ -3486,6 +3529,23 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
         }
       });
       ctx.globalAlpha = 1;
+
+      // rMAE 1: the weekly naive's own level, a thin dashed line
+      if (rel && hi >= 1) {
+        ctx.save();
+        ctx.strokeStyle = dim;
+        ctx.fillStyle = dim;
+        ctx.globalAlpha = 0.6;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(PAD.l, py(1));
+        ctx.lineTo(W - PAD.r, py(1));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.textAlign = "right";
+        ctx.fillText(X.naiveLine, W - PAD.r, py(1) - 3);
+        ctx.restore();
+      }
 
       // sparse x labels: first, middle, last day
       ctx.globalAlpha = 1;
@@ -3517,7 +3577,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
       const parts = t.order
         .map(
           (m) =>
-            `${modelName(m, d.day)} MAE ${fmt2.format(d[m]!.mae)} €/MWh${
+            `${modelName(m, d.day)} ${scoreText(d, d[m]!.mae)}${
               t.order.length > 1 && m === head ? ` (${X.headline})` : ""
             }${d[m]!.replay ? ` (${X.replayTag})` : ""}`,
         );
@@ -3559,7 +3619,7 @@ async function mount(root: HTMLElement, histRoot: HTMLElement, lang: Lang): Prom
                 const tag = t.order.length > 1 && m === head ? ` · ${X.headline}` : "";
                 tipRow(
                   tip,
-                  `${modelName(m, d.day)} MAE ${fmt2.format(d[m]!.mae)} €/MWh${tag}`,
+                  `${modelName(m, d.day)} ${scoreText(d, d[m]!.mae)}${tag}`,
                   m === t.bar ? "var(--color-accent)" : undefined,
                   m !== t.bar,
                 );

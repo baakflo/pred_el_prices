@@ -184,6 +184,11 @@ def test_history_days_carry_the_weekly_naive_error(tmp_path):
     assert days["2026-08-08"]["naive_mae"] == round(168 * 100 / 215, 2)
     # no price a week earlier: no reference, and the site shows the plain MAE
     assert "naive_mae" not in days["2026-08-07"]
+    # the day files carry the same reference
+    day_file = json.loads((tmp_path / "days" / "2026-08-08.json").read_text())
+    assert day_file["naive_mae"] == days["2026-08-08"]["naive_mae"]
+    day_file = json.loads((tmp_path / "days" / "2026-08-07.json").read_text())
+    assert "naive_mae" not in day_file
 
 
 def test_write_site_json_preserves_history_across_log_reseed(tmp_path):

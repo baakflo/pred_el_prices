@@ -512,6 +512,7 @@ export const liveLabels = {
     deliveryDay: "delivery day",
     meanAbsoluteError: "mean absolute error",
     last60Days: "last 60 days",
+    relativeError: "error relative to last week's prices (rMAE)",
     /* footnote to the per-model MAE comparison in the scorecard */
     compareSince: "since 17 Oct",
   },
@@ -521,6 +522,7 @@ export const liveLabels = {
     deliveryDay: "Liefertag",
     meanAbsoluteError: "mittlerer absoluter Fehler",
     last60Days: "letzte 60 Tage",
+    relativeError: "Fehler relativ zur Vorwochen-Prognose (rMAE)",
     compareSince: "seit 17. Okt.",
   },
 } as const;
