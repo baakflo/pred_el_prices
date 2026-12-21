@@ -198,6 +198,7 @@ def test_run_daily_publishes_the_t0_all_mix_in_both_editions(tmp_path, monkeypat
     assert args[2] == "T0ALL" and kw["label"] == mix.WITH_T0_ALL and args[4] is evening
     assert calls[3][2] == {
         "site_models": ("nets",), "primary": "mix", "mix_from": delivery, "t0ft_from": None,
+        "zs_offdays_from": None,
     }  # fmt: skip
 
 
@@ -273,6 +274,38 @@ def test_the_fine_tuned_t0_recalibrates_on_its_own_seed_and_log(tmp_path):
     assert int(rows["t0_recal_days"].iloc[0]) == 37  # seed days <= D-2
     raw = mix.t0ft_block_days({}, tmp_path, since, None)[since]
     assert "t0_recal_days" not in raw
+
+
+def test_sundays_and_federal_holidays_carry_the_zero_shot_t0(tmp_path):
+    from pred_el_prices.production.t0_shadow import LOG_DIR as ZS_LOG_DIR
+
+    sat, sun, mon = (pd.Timestamp(d, tz="UTC") for d in DAYS)  # 2026-08-01 is a Saturday
+    assert [mix.is_offday(d) for d in (sat, sun, mon)] == [False, True, False]
+    assert mix.is_offday(pd.Timestamp("2026-12-25", tz="UTC"))  # a Friday
+    assert not mix.is_offday(pd.Timestamp("2026-10-31", tz="UTC"))  # regional only
+    meta = {"generated_utc": "g", "evening": False, "load_surrogate": False}
+    dev = np.tile([-3.0, -1.0, 1.0, 3.0], (24, 1))
+    for day in DAYS:
+        ft = _t0(day).assign(**meta)
+        ft[mix.QH_DEV] = dev
+        site._write_partitions(tmp_path / T.LOG_DIR, ft)
+        site._write_partitions(tmp_path / ZS_LOG_DIR, _t0(day, shift=-10.0).assign(**meta))
+    out = mix.t0ft_block_days({}, tmp_path, sat, None, sat)
+    assert (out[sat]["model_label"] == site.T0FT_LABEL).all()
+    assert (out[mon]["model_label"] == site.T0FT_LABEL).all()
+    rows = out[sun]
+    assert (rows["model_label"] == site.T0_OFFDAY_LABEL).all() and "t0_recal_days" not in rows
+    h, qh = rows[rows["kind"] == "h"], rows[rows["kind"] == "qh"]
+    # the zero-shot's hours (20 below the fine-tuned t0), the fine-tuned t0's shape
+    np.testing.assert_allclose(
+        h["q50"].to_numpy() - _t0(DAYS[1])["q50"].to_numpy(), -20.0, atol=1e-3
+    )
+    np.testing.assert_allclose(qh["q50"].to_numpy()[:4] - h["q50"].iloc[0], dev[0], atol=1e-3)
+    assert not rows["flat_quarters"].any()
+    # before the switch day, and without the switch, a Sunday keeps the fine-tuned t0
+    for from_day in ((mon,), ()):
+        kept = mix.t0ft_block_days({}, tmp_path, sat, None, *from_day)[sun]
+        assert (kept["model_label"] == site.T0FT_LABEL).all()
 
 
 def test_the_fine_tuned_t0_quarters_follow_its_logged_shape(tmp_path):

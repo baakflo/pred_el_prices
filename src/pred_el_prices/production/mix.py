@@ -38,7 +38,8 @@ fine-tuned t0 without fuel rows alone (t0ft_block_days): its standing log rows
 `t0ft_pit_seed.parquet`, its fine-tuning run's out-of-sample forecasts, plus its log),
 quarters = the hours shifted by the 15-minute shape logged with them (t0_quarters; rows
 without it repeat the hour, `flat_quarters`), inside the site's `nets` block. No nets,
-no mix.
+no mix. With `--zs-offdays-from`, Sundays and German federal holidays from that day on
+carry the zero-shot t0 instead (its log rows, not recalibrated).
 """
 
 from pathlib import Path
@@ -46,6 +47,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from pred_el_prices.features.holidays import FEDERAL, year_shares
 from pred_el_prices.models.recalibrate import PIT_WINDOW_DAYS, recalibrate_day
 from pred_el_prices.production.site import (
     LOG_DIR,
@@ -54,6 +56,7 @@ from pred_el_prices.production.site import (
     MIX_WITH_T0_ALL,
     Q_COLS,
     QUANTILES,
+    T0_OFFDAY_LABEL,
     T0_SEED_NAME,
     T0FT_LABEL,
     T0FT_LOG_DIR,
@@ -470,8 +473,17 @@ def site_days(
     return out
 
 
+def is_offday(day: pd.Timestamp) -> bool:
+    """Whether the UTC delivery day is a Sunday or a German federal holiday."""
+    return day.dayofweek == 6 or year_shares(day.year).get(day.date()) == FEDERAL
+
+
 def t0ft_block_days(
-    nets_block: dict, out_dir: Path, since: pd.Timestamp, prices: pd.Series | None
+    nets_block: dict,
+    out_dir: Path,
+    since: pd.Timestamp,
+    prices: pd.Series | None,
+    zs_offdays_from: pd.Timestamp | None = None,
 ) -> dict:
     """{day: rows} the site's `nets` block publishes from the t0-only cut-over `since`.
 
@@ -482,7 +494,14 @@ def t0ft_block_days(
     it), labelled T0FT_LABEL. A day from `since` on without such rows keeps
     whatever `nets_block` holds for it (nothing once the nets no longer run: the day then
     shows LEAR alone). Earlier days keep `nets_block`'s rows. A day failing here keeps
-    them too."""
+    them too.
+
+    `zs_offdays_from`: from that delivery day on, Sundays and German federal holidays
+    (is_offday) carry the zero-shot t0 instead: its standing log rows on the 99-level
+    grid, quarters from the fine-tuned t0's logged shape of the day, labelled
+    T0_OFFDAY_LABEL. Not recalibrated: its PIT history is mostly working days, where it
+    runs low, and the correction pushes Sundays up. An off-day without 24 zero-shot rows
+    keeps the fine-tuned t0."""
     out = dict(nets_block)
     log = read_t0(out_dir, T0FT_LOG_DIR)
     if log is None:
@@ -492,6 +511,8 @@ def t0ft_block_days(
         if prices is not None
         else None
     )
+    zs_log = read_t0(out_dir) if zs_offdays_from is not None else None
+    zs_days = by_day(zs_log) if zs_log is not None else {}
     for day, t0 in by_day(log).items():
         if day < since:
             continue
@@ -499,6 +520,12 @@ def t0ft_block_days(
             print(f"site: t0-ft rows for {day:%Y-%m-%d} incomplete ({len(t0)} hours), not used")
             continue
         try:
+            zs = zs_days.get(day) if zs_days and day >= zs_offdays_from and is_offday(day) else None
+            if zs is not None and len(zs) == 24:
+                shape = t0[[c for c in QH_DEV if c in t0]]
+                zs = zs.drop(columns=QH_DEV, errors="ignore").join(shape)
+                out[day] = t0_site_rows(zs, None).assign(model_label=T0_OFFDAY_LABEL)
+                continue
             out[day] = t0_site_rows(t0, None, cal).assign(model_label=T0FT_LABEL)
         except Exception as e:  # noqa: BLE001 - one day's block, never the site
             print(f"::warning::site: t0-ft block of {day:%Y-%m-%d} skipped ({e})")

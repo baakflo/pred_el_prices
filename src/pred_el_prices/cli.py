@@ -247,6 +247,13 @@ def main() -> None:
         "quarters flat; earlier days keep their blocks. Needs --site-models nets",
     )
     fc.add_argument(
+        "--zs-offdays-from",
+        default=None,
+        help="UTC delivery day (YYYY-MM-DD): from it on, Sundays and German federal "
+        "holidays carry the zero-shot t0 (t0_log/, not recalibrated) instead of the "
+        "fine-tuned one. Needs --t0ft-from and --t0-shadow on the forecast slots",
+    )
+    fc.add_argument(
         "--site-models",
         default="nets",
         help="Model blocks of the site JSON, comma-separated: nets plus any of t0, mix "
@@ -567,6 +574,13 @@ def main() -> None:
                 date.fromisoformat(args.t0ft_from)
             except ValueError:
                 parser.error(f"--t0ft-from: YYYY-MM-DD, not {args.t0ft_from!r}")
+        if args.zs_offdays_from is not None:
+            if args.t0ft_from is None:
+                parser.error("--zs-offdays-from needs --t0ft-from")
+            try:
+                date.fromisoformat(args.zs_offdays_from)
+            except ValueError:
+                parser.error(f"--zs-offdays-from: YYYY-MM-DD, not {args.zs_offdays_from!r}")
 
         run_daily(
             cache_dir=args.cache_dir,
@@ -586,6 +600,7 @@ def main() -> None:
             primary=args.primary,
             mix_from=args.mix_from,
             t0ft_from=args.t0ft_from,
+            zs_offdays_from=args.zs_offdays_from,
         )
     elif args.command == "train-nets":
         import time

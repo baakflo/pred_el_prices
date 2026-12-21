@@ -614,7 +614,7 @@ def test_t0_and_the_mix_run_before_the_site_json(tmp_path, monkeypatch, evening)
     _run_nets(tmp_path, t0_shadow=True, evening=evening, t0_all_checkpoint=tmp_path / "w.pt",
               **site_kw)  # fmt: skip
     assert [o[0] for o in order] == ["t0", "t0_all", "mix", "learned", "site"]
-    assert order[4][1] == {**site_kw, "t0ft_from": None}
+    assert order[4][1] == {**site_kw, "t0ft_from": None, "zs_offdays_from": None}
     t0_args, (_, t0_all_args, t0_all_kw), mix_args = order[0][1], order[1], order[2][1]
     assert t0_args[-1] is evening and t0_all_kw["evening"] is evening
     assert t0_all_args[6] is not None and t0_all_args[7] is not None  # load_d, res_parts

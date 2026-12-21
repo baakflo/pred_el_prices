@@ -70,7 +70,8 @@ the repository variable `PEP_TRAIN_NETS` is `true`.
      of the site data.
    - **The fine-tuned t0** (`production/t0_all_shadow.py`), 11 input rows, no
      fuel prices. Logged raw to `t0_nofuel_log/`.
-   - The zero-shot t0, a shadow log only.
+   - The zero-shot t0, logged raw to `t0_log/`. Published on Sundays and
+     German federal holidays (from `PEP_ZS_OFFDAYS_FROM` on), not recalibrated.
    - A weight average of three fits of the published recipe
      (`t0_nofuel_soup3.pt`), a shadow log only (`t0_soup3_log/`).
 3. The site data is built from the logs. From the cut-over day `PEP_T0FT_FROM`
