@@ -367,16 +367,16 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
 
 ## Private log: correction with the earlier auction price
 
-- `production/early_log.py`, on the refresh slots (`--refresh-only --early-log`). Nothing
-  published reads it.
+- `production/early_log.py`, on the refresh slots (`--refresh-only --early-log DIR`). DIR is
+  `early_auction/` in the private benchmarks repo. Nothing published reads it.
 - Input: the second DE-LU day-ahead series on ENTSO-E (sequence 2, quarter-hourly), written at
   11:10 Berlin time on the exchange's trading days, before the 12:00 gate. Cached under
-  `site-state/cache/entsoe/day_ahead_prices_seq2`; the first run fetches the history
+  `DIR/cache/entsoe/day_ahead_prices_seq2`; without a cache the run fetches the history
   from 2025-10-01 (about 18 minutes).
 - Per delivery day: the blend's raw 21 levels, median shifted by a linear fit on the gap to
   the earlier price, band scaled by one factor. Fitted on forecast days <= D-2 of the same
   kind: fresh (auction on D-1) or stale.
-- Log: `site-state/site/early_log/YYYY-MM.parquet`, one set of rows per base run, fail-soft.
+- Log: `DIR/early_log/YYYY-MM.parquet`, one set of rows per base run, fail-soft.
 
 ## Website (live; source in `site/`)
 

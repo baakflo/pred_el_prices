@@ -255,9 +255,11 @@ def main() -> None:
     )
     fc.add_argument(
         "--early-log",
-        action="store_true",
+        type=Path,
+        default=None,
+        metavar="DIR",
         help="With --refresh-only: also log the forecast corrected with the day's earlier "
-        "auction price (early_log/, private, never published; fail-soft)",
+        "auction price into DIR (private repo, never the public state repo; fail-soft)",
     )
     fc.add_argument(
         "--site-models",

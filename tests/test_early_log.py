@@ -94,15 +94,18 @@ def _setup(tmp_path):
     site._write_partitions(tmp_path / ZS_LOG_DIR, base.iloc[-24 * 30 :].assign(**meta))
     qh = early.repeat(4)
     qh.index = pd.date_range(early.index[0], periods=len(qh), freq="15min")
-    cache.upsert(tmp_path / "cache", E.DATASET, qh.to_frame("price_eur_mwh"))
+    cache.upsert(tmp_path / "private/cache", E.DATASET, qh.to_frame("price_eur_mwh"))
     return prices
 
 
 def test_the_step_logs_a_day_once_per_base_run(tmp_path):
     prices = _setup(tmp_path)
-    args = (tmp_path, tmp_path / "cache", DELIVERY, prices)
+    before = {p for p in tmp_path.rglob("*") if "private" not in p.parts}
+    args = (tmp_path, tmp_path / "private", DELIVERY, prices)
     assert E.early_step(*args, "g1") and E.early_step(*args, "g2")
-    files = list((tmp_path / E.LOG_DIR).glob("*.parquet"))
+    # nothing lands next to the site data, which goes to a public repo
+    assert before == {p for p in tmp_path.rglob("*") if "private" not in p.parts}
+    files = list((tmp_path / "private" / E.LOG_DIR).glob("*.parquet"))
     log = pd.concat([pd.read_parquet(f) for f in files])
     assert len(log) == 24 and set(log["generated_utc"]) == {"g1"}
     assert set(log["base_generated_utc"]) == {"run1"} and log["blend"].all()
@@ -116,6 +119,6 @@ def test_the_step_never_raises(tmp_path):
         def query_day_ahead_prices_local(self, *a, **k):
             raise ValueError("platform down")
 
-    assert not E.early_step(tmp_path, tmp_path / "cache", DELIVERY, prices, "g", Down())
-    assert not E.early_step(tmp_path, tmp_path / "cache", DELIVERY + E.DAY, prices, "g")
-    assert not (tmp_path / E.LOG_DIR).exists()
+    assert not E.early_step(tmp_path, tmp_path / "private", DELIVERY, prices, "g", Down())
+    assert not E.early_step(tmp_path, tmp_path / "private", DELIVERY + E.DAY, prices, "g")
+    assert not (tmp_path / "private" / E.LOG_DIR).exists()

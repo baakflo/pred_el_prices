@@ -6,7 +6,7 @@ delivery, ahead of the 12:00 gate. The auction runs on the exchange's trading da
 (is_auction_day): the last one before a weekend or closing day carries all days up to the
 next one.
 
-This step runs on the refresh slots (`pep forecast --refresh-only --early-log`), after the
+This step runs on the refresh slots (`pep forecast --refresh-only --early-log DIR`), after the
 morning run and before or after the coupled auction's results: it reads the morning's logged
 forecasts and past prices only (forecast days <= D-2), never a coupled price of D. Nothing
 published reads the log.
@@ -19,7 +19,8 @@ on past days without zero-shot rows):
   D-1) or stale (earlier), weights 1 / max(|residual|, 5);
 - the levels' distances from the median are scaled by one factor per kind, the one with the
   lowest pinball loss on the same past days.
-Rows: `early_log/YYYY-MM.parquet`.
+Rows: `DIR/early_log/YYYY-MM.parquet`, the fetched prices: `DIR/cache/`. DIR lies in the
+private repo: the state repo is public and gets neither.
 """
 
 from __future__ import annotations
@@ -167,11 +168,13 @@ def correct_day(
 
 
 def early_step(
-    out_dir: Path, cache_dir: Path, delivery: pd.Timestamp, prices: pd.Series,
+    out_dir: Path, private_dir: Path, delivery: pd.Timestamp, prices: pd.Series,
     generated_utc: str, client=None,
 ) -> bool:  # fmt: skip
     """Log the corrected forecast for `delivery` once per standing base run. Never raises.
-    `client`: None = cached early prices only."""
+    `out_dir` is only read; everything is written under `private_dir`. `client`: None =
+    cached early prices only."""
+    cache_dir = Path(private_dir) / "cache"
     try:
         ft = read_t0(out_dir, T0FT_LOG_DIR)
         rows = ft[ft.index.normalize() == delivery] if ft is not None else None
@@ -179,7 +182,7 @@ def early_step(
             print(f"early log: no forecast of {delivery:%Y-%m-%d} to correct")
             return False
         stamp = str(rows["generated_utc"].iloc[0])
-        log = read_t0(out_dir, LOG_DIR)
+        log = read_t0(private_dir, LOG_DIR)
         if log is not None:
             done = log[log.index.normalize() == delivery]
             if len(done) == 24 and (done["base_generated_utc"] == stamp).all():
@@ -197,7 +200,7 @@ def early_step(
             **info,
         )
         out.index.name = "t"
-        _write_partitions(Path(out_dir) / LOG_DIR, out)
+        _write_partitions(Path(private_dir) / LOG_DIR, out)
         print(
             f"early log: {delivery:%Y-%m-%d} logged ({info['fit_days']} fit days, width {info['width']})"
         )

@@ -102,6 +102,16 @@ jobs:
       - name: Install
         run: uv sync --extra nn --extra t0
 
+      # The private log of the refresh slots (production/early_log.py) lives in the PRIVATE
+      # benchmarks repo: archive_repo is public. Without the clone the log is skipped.
+      - name: Clone private log repo
+        if: env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515'
+        continue-on-error: true
+        run: >
+          git clone --depth 1
+          "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_benchmarks.git"
+          benchmarks_repo
+
       # The t0-beta base weights come from Hugging Face (the zero-shot shadow and the
       # base under the fine-tuned weights); a cache miss only costs the download.
       - name: Cache t0 weights
@@ -163,7 +173,8 @@ jobs:
           $( [ -f models/t0_nofuel.pt ] && echo --t0-all-checkpoint models/t0_nofuel.pt )
           ${{ env.SLOT != '0915' && '--allow-ens-fallback' || '' }}
           ${{ env.SLOT != '0915' && '--allow-load-surrogate' || '' }}
-          ${{ (env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515') && '--refresh-only --early-log' || '' }}
+          ${{ (env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515') && '--refresh-only' || '' }}
+          $( [ -d benchmarks_repo ] && echo --early-log benchmarks_repo/early_auction )
           ${{ env.SLOT == '2135' && '--evening' || '' }}
           ${{ (env.SLOT == '0915' || env.SLOT == '0950' || env.SLOT == '2135' || env.SLOT == '') && '--t0-shadow' || '' }}
 
@@ -186,6 +197,28 @@ jobs:
             git pull --no-rebase --no-edit
           done
           echo "::error::state push failed after 3 merge retries"
+          exit 1
+
+      # Last and fail-soft: the private log may not cost the forecast or its state anything.
+      - name: Push private log
+        if: env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515'
+        continue-on-error: true
+        run: |
+          [ -d benchmarks_repo ] || exit 0
+          cd benchmarks_repo
+          git config user.name "forecast-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no new log rows"
+            exit 0
+          fi
+          git commit -m "Early auction log $(date -u +%F)"
+          for i in 1 2 3; do
+            if git push; then exit 0; fi
+            git pull --no-rebase --no-edit
+          done
+          echo "::warning::private log push failed after 3 merge retries"
           exit 1
 
   # The website from site/: build it with the data just pushed to the state
