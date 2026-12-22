@@ -257,6 +257,7 @@ export const content = {
     footer: {
       legalNotice: "Imprint",
       privacyPolicy: "Privacy",
+      data: "Data",
     },
     ui: {
       skipToContent: "Skip to content",
@@ -489,6 +490,7 @@ export const content = {
     footer: {
       legalNotice: "Impressum",
       privacyPolicy: "Datenschutz",
+      data: "Daten",
     },
     ui: {
       skipToContent: "Zum Inhalt springen",

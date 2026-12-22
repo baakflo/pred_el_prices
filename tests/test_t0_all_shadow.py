@@ -369,7 +369,7 @@ def _run_daily_stubs(tmp_path, monkeypatch):
     monkeypatch.setattr(daily_forecast, "update_features", lambda *a: features)
     monkeypatch.setattr(daily_forecast, "build_dataset", lambda c: (empty, None))
     monkeypatch.setattr(daily_forecast, "site_prices", lambda c: pd.Series(dtype=float))
-    monkeypatch.setattr(daily_forecast, "quarter_prices", lambda c: pd.Series(dtype=float))
+    monkeypatch.setattr(daily_forecast, "quarter_prices", lambda c, shown=False: pd.Series(dtype=float))
     monkeypatch.setattr(
         daily_forecast, "own_res_parts", lambda *a: pd.DataFrame({c: 1.0 for c in RES_COLS}, hours)
     )

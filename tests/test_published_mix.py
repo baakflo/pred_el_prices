@@ -196,6 +196,7 @@ def test_run_daily_publishes_the_t0_all_mix_in_both_editions(tmp_path, monkeypat
     assert t0_all[2]["evening"] is evening and t0_all[2]["checkpoint"] == tmp_path / "t0_all.pt"
     _, args, kw = calls[2]
     assert args[2] == "T0ALL" and kw["label"] == mix.WITH_T0_ALL and args[4] is evening
+    assert calls[3][2].pop("cal_prices") is not None
     assert calls[3][2] == {
         "site_models": ("nets",), "primary": "mix", "mix_from": delivery, "t0ft_from": None,
         "t0_blend_from": None,

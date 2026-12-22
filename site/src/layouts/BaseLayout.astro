@@ -18,6 +18,17 @@ interface Props {
 
 const { lang = "en", footerContext = "DE-LU · DAY-AHEAD" } = Astro.props;
 const { meta, ui, footer } = content[lang];
+
+/** Source credits, required by the licences (README, "Data sources"). */
+const dataSources = [
+  { name: "Bundesnetzagentur | SMARD.de", href: "https://www.smard.de", license: true },
+  { name: "ENTSO-E Transparency Platform", href: "https://transparency.entsoe.eu", license: false },
+  {
+    name: "ECMWF",
+    href: "https://www.ecmwf.int/en/forecasts/datasets/open-data",
+    license: true,
+  },
+];
 const altLang: Lang = lang === "en" ? "de" : "en";
 const altOgLocale = content[altLang].meta.ogLocale;
 const title = Astro.props.title || meta.title;
@@ -201,6 +212,32 @@ const deUrl = new URL(`/de${currentPath}`, siteConfig.url).href;
           </nav>
           <span>{footerContext}</span>
         </div>
+        <p class="mx-auto mt-4 max-w-5xl text-xs text-text-secondary">
+          {footer.data}:{" "}
+          {
+            dataSources.map((s, i) => (
+              <Fragment>
+                {i > 0 && " · "}
+                <a
+                  href={s.href}
+                  class="underline underline-offset-2 hover:text-text-primary transition-colors motion-reduce:transition-none"
+                >
+                  {s.name}
+                </a>
+                {s.license && (
+                  <Fragment>
+                    {" "}(<a
+                      href="https://creativecommons.org/licenses/by/4.0/"
+                      class="underline underline-offset-2 hover:text-text-primary transition-colors motion-reduce:transition-none"
+                    >
+                      CC BY 4.0
+                    </a>)
+                  </Fragment>
+                )}
+              </Fragment>
+            ))
+          }
+        </p>
       </footer>
     </div>
 

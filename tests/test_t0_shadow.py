@@ -178,7 +178,7 @@ def test_run_daily_runs_t0_only_on_request(tmp_path, monkeypatch, flag, evening)
     empty = pd.DataFrame({"price_eur_mwh": pd.Series(dtype=float)})
     monkeypatch.setattr(daily_forecast, "build_dataset", lambda c: (empty, None))
     monkeypatch.setattr(daily_forecast, "site_prices", lambda c: pd.Series(dtype=float))
-    monkeypatch.setattr(daily_forecast, "quarter_prices", lambda c: pd.Series(dtype=float))
+    monkeypatch.setattr(daily_forecast, "quarter_prices", lambda c, shown=False: pd.Series(dtype=float))
     monkeypatch.setattr(
         daily_forecast, "own_res_parts", lambda *a: pd.DataFrame({c: 1.0 for c in RES_COLS}, hours)
     )

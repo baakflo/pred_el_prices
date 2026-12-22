@@ -324,6 +324,7 @@ def write_site_json(
     mix_from: str | None = None,
     t0ft_from: str | None = None,
     t0_blend_from: str | None = None,
+    cal_prices: pd.Series | None = None,
 ) -> None:
     """Derive latest.json, history.json and days/*.json from the logs + known prices.
 
@@ -350,8 +351,13 @@ def write_site_json(
     (production/mix.t0ft_block_days, its own `model` label); days before it keep what the
     settings above give them. `t0_blend_from` (YYYY-MM-DD, with `t0ft_from`): from that
     delivery day on, the fine-tuned and the zero-shot t0 averaged (mix.ft_share).
+
+    `prices` / `prices_qh` are the actuals shown and scored; `cal_prices` (default: the
+    same) are the hourly prices the t0 blocks are recalibrated on.
     """
     from pred_el_prices.production import site as nets_site
+
+    cal_prices = prices if cal_prices is None else cal_prices
 
     extra = [m for m in site_models if m != "nets"]
     if "nets" not in site_models or not set(site_models) <= set(nets_site.SITE_MODELS):
@@ -384,13 +390,13 @@ def write_site_json(
         from pred_el_prices.production.mix import t0ft_block_days
 
         model_days["nets"] = t0ft_block_days(
-            model_days["nets"], out_dir, pd.Timestamp(t0ft_from, tz="UTC"), prices,
+            model_days["nets"], out_dir, pd.Timestamp(t0ft_from, tz="UTC"), cal_prices,
             pd.Timestamp(t0_blend_from, tz="UTC") if t0_blend_from else None,
         )  # fmt: skip
     if extra:
         from pred_el_prices.production.mix import site_days
 
-        model_days |= site_days(out_dir, nets_days, extra, prices)  # t0 recalibrated
+        model_days |= site_days(out_dir, nets_days, extra, cal_prices)  # t0 recalibrated
     empty = pd.DataFrame(columns=["kind"])
 
     def primary_of(day: str, blocks: dict) -> dict:
@@ -734,15 +740,33 @@ def site_prices(cache_dir: Path) -> pd.Series:
     return merged
 
 
+def shown_prices(cache_dir: Path) -> pd.Series:
+    """Hourly clearing prices for the site (actuals and scores): energy-charts, then
+    SMARD (both the CC BY 4.0 series of Bundesnetzagentur | SMARD.de), then ENTSO-E for
+    hours neither has. The same auction results as site_prices, which the models and
+    their calibration read."""
+    parts = []
+    for dataset in ("energy_charts_prices", "smard_day_ahead_prices", "entsoe/day_ahead_prices"):
+        df = cache.load(cache_dir, dataset)
+        if not df.empty:
+            parts.append(resample_hourly(df)["price_eur_mwh"].dropna())
+    if not parts:
+        return pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"))
+    p = pd.concat(parts)
+    return p[~p.index.duplicated(keep="first")].sort_index()
+
+
 def _refresh_fallback_prices(cache_dir: Path, end: pd.Timestamp) -> None:
     """Best-effort price updates from the keyless outlets (resume from cache tail)."""
     import requests
 
     from pred_el_prices.pipeline.energy_charts import update_cache as update_ec_cache
     from pred_el_prices.pipeline.smard import update_cache as update_smard_cache
+    from pred_el_prices.pipeline.smard import update_quarter_prices
 
     try:
         update_smard_cache(cache_dir, "smard_day_ahead_prices", pd.Timestamp("2015-01-01", tz="UTC"), end)
+        update_quarter_prices(cache_dir, end)
     except requests.RequestException as e:
         print(f"WARN: SMARD price refresh failed ({e})")
     try:
@@ -1189,8 +1213,9 @@ def run_daily(
                 print(f"WARN: ENTSO-E refresh failed ({e}); rewriting from cached prices")
             _refresh_fallback_prices(cache_dir, end)
         write_site_json(
-            out_dir, log_path, site_prices(cache_dir), quarter_prices(cache_dir), **site_kw
-        )
+            out_dir, log_path, shown_prices(cache_dir), quarter_prices(cache_dir, shown=True),
+            cal_prices=site_prices(cache_dir), **site_kw,
+        )  # fmt: skip
         if early_log:  # private, after the site data is written; fail-soft
             from pred_el_prices.production.early_log import early_step
 
@@ -1262,7 +1287,7 @@ def run_daily(
     features = update_features(features_path, archive_dir, run_date, allow_ens_fallback)
     dataset, _ = build_dataset(cache_dir)
     prices = site_prices(cache_dir)
-    prices_qh = quarter_prices(cache_dir)
+    shown = (shown_prices(cache_dir), quarter_prices(cache_dir, shown=True))  # the site's
     gate = pd.Timestamp(f"{delivery - pd.Timedelta(days=1):%Y-%m-%d} 12:00", tz="Europe/Berlin")
     # the networks are additive and fail-soft; the evening edition runs them on
     # substitute loads (DE surrogate, neighbour substitute), flagged, and the morning
@@ -1293,14 +1318,14 @@ def run_daily(
                         allow_load_surrogate or flag_of(day_rows, "load_surrogate"), t0_shadow,
                         t0_all_checkpoint,
                     )  # fmt: skip
-                write_site_json(out_dir, log_path, prices, prices_qh, **site_kw)
+                write_site_json(out_dir, log_path, *shown, cal_prices=prices, **site_kw)
                 return None
             if action == "keep-late":
                 print(
                     f"evening edition for {delivery:%Y-%m-%d} stands; past the gate, "
                     "a post-gate replacement would downgrade the day"
                 )
-                write_site_json(out_dir, log_path, prices, prices_qh, **site_kw)
+                write_site_json(out_dir, log_path, *shown, cal_prices=prices, **site_kw)
                 return None
             print(f"evening edition for {delivery:%Y-%m-%d} logged; this run replaces it")
 
@@ -1363,6 +1388,6 @@ def run_daily(
             out_dir, delivery, t0_rows, generated, evening,
             prices=prices, load_d=load_d, own_res=own_res, dataset=dataset,
         )  # fmt: skip
-    write_site_json(out_dir, log_path, prices, prices_qh, **site_kw)
+    write_site_json(out_dir, log_path, *shown, cal_prices=prices, **site_kw)
     print(f"forecast for {delivery:%Y-%m-%d} written to {out_dir}")
     return out_dir / "latest.json"

@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from pred_el_prices.pipeline import cache, energy_charts
+from pred_el_prices.pipeline import cache, energy_charts, smard
 from pred_el_prices.pipeline.energy_charts import _payload_to_hourly
 from pred_el_prices.production.site import quarter_prices
 
@@ -39,6 +39,17 @@ def test_quarter_prices_fill_entsoe_gaps_from_energy_charts(tmp_path):
     assert len(p) == 12  # 00:00-01:45 ENTSO-E, 02:00-02:45 energy-charts
     assert (p.loc[:"2026-10-16 01:45"] == 50.0).all()  # ENTSO-E wins on overlap
     assert (p.loc["2026-10-16 02:00":] == 60.0).all()
+
+
+def test_the_shown_quarters_take_entsoe_last(tmp_path):
+    idx = pd.date_range("2026-10-16", periods=12, freq="15min", tz="UTC")
+    for name, value, q in (
+        ("entsoe/day_ahead_prices", 50.0, idx),
+        (smard.DATASET_QH, 60.0, idx[:8]),
+        (energy_charts.DATASET_QH, 70.0, idx[:4]),
+    ):
+        cache.upsert(tmp_path, name, pd.DataFrame({"price_eur_mwh": value}, index=q))
+    assert quarter_prices(tmp_path, shown=True).tolist() == [70.0] * 4 + [60.0] * 4 + [50.0] * 4
 
 
 class TestPayloadToHourly:

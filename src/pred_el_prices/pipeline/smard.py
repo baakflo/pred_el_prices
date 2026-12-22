@@ -25,6 +25,8 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from pred_el_prices.pipeline import cache
 
 BASE_URL = "https://www.smard.de/app/chart_data"
+DATASET_QH = "smard_day_ahead_prices_qh"
+SITE_START = pd.Timestamp("2026-07-27", tz="UTC")  # the first day the site shows
 
 # dataset -> column -> filter ids stitched in order (multiple = zone eras)
 DATASETS: dict[str, dict[str, list[int]]] = {
@@ -48,8 +50,8 @@ def _get_json(url: str) -> dict:
     return resp.json()
 
 
-def _week_index(filter_id: int) -> list[int]:
-    return _get_json(f"{BASE_URL}/{filter_id}/DE/index_hour.json")["timestamps"]
+def _week_index(filter_id: int, resolution: str = "hour") -> list[int]:
+    return _get_json(f"{BASE_URL}/{filter_id}/DE/index_{resolution}.json")["timestamps"]
 
 
 def _series_to_frame(series: list[list], column: str) -> pd.DataFrame:
@@ -70,11 +72,12 @@ def _weeks_overlapping(timestamps: list[int], start: pd.Timestamp, end: pd.Times
 
 
 def _fetch_filter(
-    filter_id: int, column: str, start: pd.Timestamp, end: pd.Timestamp, sleep_s: float
-) -> pd.DataFrame:
+    filter_id: int, column: str, start: pd.Timestamp, end: pd.Timestamp, sleep_s: float,
+    resolution: str = "hour",
+) -> pd.DataFrame:  # fmt: skip
     parts = []
-    for ts in _weeks_overlapping(_week_index(filter_id), start, end):
-        data = _get_json(f"{BASE_URL}/{filter_id}/DE/{filter_id}_DE_hour_{ts}.json")
+    for ts in _weeks_overlapping(_week_index(filter_id, resolution), start, end):
+        data = _get_json(f"{BASE_URL}/{filter_id}/DE/{filter_id}_DE_{resolution}_{ts}.json")
         parts.append(_series_to_frame(data["series"], column))
         time.sleep(sleep_s)
     if not parts:
@@ -95,6 +98,17 @@ def fetch_dataset(
         columns.append(merged)
     df = pd.concat(columns, axis=1)
     return df[(df.index >= start) & (df.index < end)]
+
+
+def update_quarter_prices(cache_root, end: pd.Timestamp, sleep_s: float = 0.2) -> int:
+    """DE-LU quarter-hour prices (DATASET_QH) for the site's actuals, from SITE_START on;
+    resumes from the cache tail (refetches the last week)."""
+    last = cache.last_timestamp(cache_root, DATASET_QH)
+    start = SITE_START if last is None else max(SITE_START, last - pd.Timedelta(days=7))
+    df = _fetch_filter(4169, "price_eur_mwh", start, end, sleep_s, "quarterhour")
+    df = df[(df.index >= start) & (df.index < end)]
+    cache.upsert(cache_root, DATASET_QH, df)
+    return len(df)
 
 
 def update_cache(

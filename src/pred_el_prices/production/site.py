@@ -156,15 +156,20 @@ def log_rows(
     return rows
 
 
-def quarter_prices(cache_dir: Path) -> pd.Series:
+def quarter_prices(cache_dir: Path, shown: bool = False) -> pd.Series:
     """15-minute clearing prices from the 15-min MTU start: ENTSO-E (native resolution),
     gaps filled from energy-charts' native points (same auction; it often publishes
-    first — 2026-10-16: past the 12:15 refresh ENTSO-E still had nothing)."""
-    from pred_el_prices.pipeline import cache
-    from pred_el_prices.pipeline.energy_charts import DATASET_QH
+    first — 2026-10-16: past the 12:15 refresh ENTSO-E still had nothing).
 
+    `shown`: for the site, the order of daily_forecast.shown_prices instead
+    (energy-charts, SMARD, ENTSO-E last)."""
+    from pred_el_prices.pipeline import cache, energy_charts, smard
+
+    order = ["entsoe/day_ahead_prices", energy_charts.DATASET_QH]  # first wins on overlap
+    if shown:
+        order = [energy_charts.DATASET_QH, smard.DATASET_QH, "entsoe/day_ahead_prices"]
     parts = []
-    for dataset in ("entsoe/day_ahead_prices", DATASET_QH):  # first wins on overlap
+    for dataset in order:
         p = cache.load(cache_dir, dataset)
         if not p.empty:
             parts.append(p["price_eur_mwh"].dropna())

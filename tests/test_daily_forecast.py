@@ -11,6 +11,7 @@ from pred_el_prices.daily_forecast import (
     backfill_history,
     lear_forecast,
     run_daily,
+    shown_prices,
     site_prices,
     standing_day_action,
     write_site_json,
@@ -97,6 +98,35 @@ def test_site_prices_third_outlet_fills_what_smard_missed(tmp_path):
     assert len(prices) == 72
     assert (prices.loc["2026-09-07"] == 60.0).all()
     assert (prices.loc["2026-09-08"] == 70.0).all()
+
+
+def test_shown_prices_take_the_open_outlets_first(tmp_path):
+    idx = pd.date_range("2026-10-16", periods=6, freq="1h", tz="UTC")
+    for name, value, hours in (
+        ("entsoe/day_ahead_prices", 50.0, idx),
+        ("smard_day_ahead_prices", 60.0, idx[:4]),
+        ("energy_charts_prices", 70.0, idx[:2]),
+    ):
+        cache.upsert(tmp_path, name, pd.DataFrame({"price_eur_mwh": value}, index=hours))
+    assert shown_prices(tmp_path).tolist() == [70.0, 70.0, 60.0, 60.0, 50.0, 50.0]
+    assert (site_prices(tmp_path) == 50.0).all()  # the models' prices: unchanged
+    assert shown_prices(tmp_path / "none").empty
+
+
+def test_the_t0_blocks_recalibrate_on_cal_prices_not_on_the_shown_ones(tmp_path, monkeypatch):
+    from pred_el_prices.production import mix
+
+    seen = []
+    monkeypatch.setattr(mix, "t0ft_block_days", lambda b, o, s, p, f: seen.append(p) or b)
+    log = _log(days=1)
+    log.to_parquet(tmp_path / "forecast_log.parquet")
+    shown, cal = log["forecast"] - 2.0, log["forecast"] - 3.0
+    write_site_json(
+        tmp_path, tmp_path / "forecast_log.parquet", shown, t0ft_from="2026-08-01", cal_prices=cal
+    )
+    assert seen[0] is cal
+    latest = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
+    assert latest["hours"][0]["actual"] == round(float(shown.iloc[0]), 2)
 
 
 def test_site_prices_without_a_smard_cache(tmp_path):
@@ -554,7 +584,7 @@ def _nets_wiring(tmp_path, monkeypatch, delivery):
     empty = pd.DataFrame({"price_eur_mwh": pd.Series(dtype=float)})  # no calibration gaps
     monkeypatch.setattr(daily_forecast, "build_dataset", lambda c: (empty, None))
     monkeypatch.setattr(daily_forecast, "site_prices", lambda c: pd.Series(dtype=float))
-    monkeypatch.setattr(daily_forecast, "quarter_prices", lambda c: pd.Series(dtype=float))
+    monkeypatch.setattr(daily_forecast, "quarter_prices", lambda c, shown=False: pd.Series(dtype=float))
     monkeypatch.setattr(
         daily_forecast,
         "own_res_parts",
@@ -614,6 +644,7 @@ def test_t0_and_the_mix_run_before_the_site_json(tmp_path, monkeypatch, evening)
     _run_nets(tmp_path, t0_shadow=True, evening=evening, t0_all_checkpoint=tmp_path / "w.pt",
               **site_kw)  # fmt: skip
     assert [o[0] for o in order] == ["t0", "t0_all", "mix", "learned", "site"]
+    assert order[4][1].pop("cal_prices") is not None  # the t0 blocks keep the models' prices
     assert order[4][1] == {**site_kw, "t0ft_from": None, "t0_blend_from": None}
     t0_args, (_, t0_all_args, t0_all_kw), mix_args = order[0][1], order[1], order[2][1]
     assert t0_args[-1] is evening and t0_all_kw["evening"] is evening

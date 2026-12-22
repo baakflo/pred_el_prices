@@ -166,11 +166,11 @@ The code is MIT ([LICENSE](LICENSE)). The data comes from third parties.
 
 | Source | Used for | Terms |
 |---|---|---|
-| [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | day-ahead prices, load and renewables forecasts for Germany and its neighbours | free API key; reuse with attribution |
+| [ENTSO-E Transparency Platform](https://transparency.entsoe.eu) | day-ahead prices, load and renewables forecasts for Germany and its neighbours (model input) | free API key; the platform's terms of use |
 | [ECMWF open data](https://www.ecmwf.int/en/forecasts/datasets/open-data) | IFS ensemble, the weather input of the forecast | CC BY 4.0 |
 | [DWD open data](https://opendata.dwd.de) | ICON ensemble and deterministic runs, archived for later studies | CC BY 4.0 (GeoNutzV) |
-| [SMARD](https://www.smard.de) (Bundesnetzagentur) | cross-check and gap filling for prices, load and renewables | CC BY 4.0 |
-| [energy-charts.info](https://energy-charts.info) (Fraunhofer ISE) | installed capacity | CC BY 4.0 |
+| [SMARD](https://www.smard.de) (Bundesnetzagentur) | prices shown on the website, gap filling for load and renewables | CC BY 4.0 |
+| [energy-charts.info](https://energy-charts.info) (Fraunhofer ISE) | prices shown on the website (SMARD's series), installed capacity | CC BY 4.0 |
 | [PEGELONLINE](https://www.pegelonline.wsv.de) (WSV) | Rhine level at Kaub, archived for later studies | DL-DE-BY-2.0 |
 | [t0-beta](https://huggingface.co/theforecastingcompany/t0-beta) (The Forecasting Company) | base weights of the fine-tuned model | Apache 2.0 |
 
