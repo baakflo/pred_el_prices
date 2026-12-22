@@ -163,7 +163,7 @@ jobs:
           $( [ -f models/t0_nofuel.pt ] && echo --t0-all-checkpoint models/t0_nofuel.pt )
           ${{ env.SLOT != '0915' && '--allow-ens-fallback' || '' }}
           ${{ env.SLOT != '0915' && '--allow-load-surrogate' || '' }}
-          ${{ (env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515') && '--refresh-only' || '' }}
+          ${{ (env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515') && '--refresh-only --early-log' || '' }}
           ${{ env.SLOT == '2135' && '--evening' || '' }}
           ${{ (env.SLOT == '0915' || env.SLOT == '0950' || env.SLOT == '2135' || env.SLOT == '') && '--t0-shadow' || '' }}
 

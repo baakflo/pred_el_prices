@@ -1108,6 +1108,7 @@ def run_daily(
     mix_from: str | None = None,
     t0ft_from: str | None = None,
     t0_blend_from: str | None = None,
+    early_log: bool = False,
 ) -> Path | None:
     """Produce and publish the forecast for the next UTC day. Idempotent per day.
 
@@ -1124,6 +1125,8 @@ def run_daily(
     `site_models`, `primary`, `mix_from`, `t0ft_from`, `t0_blend_from`: the site's model blocks and
     published model, see write_site_json. Every slot of a deployment must pass the same
     values, the refresh slots included.
+    `early_log` (refresh runs): also log the forecast corrected with the day's earlier
+    auction price (production/early_log.py, private, never published); fail-soft.
 
     `evening` is the evening edition (plan addendum 2026-08-31): runs the
     night before the normal slot, targets the day AFTER tomorrow, builds on
@@ -1188,6 +1191,13 @@ def run_daily(
         write_site_json(
             out_dir, log_path, site_prices(cache_dir), quarter_prices(cache_dir), **site_kw
         )
+        if early_log:  # private, after the site data is written; fail-soft
+            from pred_el_prices.production.early_log import early_step
+
+            early_step(
+                out_dir, cache_dir, delivery, site_prices(cache_dir),
+                now.isoformat(timespec="seconds"), None if skip_fetch else client,
+            )  # fmt: skip
         print("refresh-only: site JSON rewritten with current prices")
         return out_dir / "latest.json"
 

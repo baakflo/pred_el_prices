@@ -254,6 +254,12 @@ def main() -> None:
         "--t0ft-from and --t0-shadow on the forecast slots",
     )
     fc.add_argument(
+        "--early-log",
+        action="store_true",
+        help="With --refresh-only: also log the forecast corrected with the day's earlier "
+        "auction price (early_log/, private, never published; fail-soft)",
+    )
+    fc.add_argument(
         "--site-models",
         default="nets",
         help="Model blocks of the site JSON, comma-separated: nets plus any of t0, mix "
@@ -601,6 +607,7 @@ def main() -> None:
             mix_from=args.mix_from,
             t0ft_from=args.t0ft_from,
             t0_blend_from=args.t0_blend_from,
+            early_log=args.early_log,
         )
     elif args.command == "train-nets":
         import time
