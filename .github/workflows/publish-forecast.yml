@@ -79,10 +79,10 @@ jobs:
       # t0, so it may lie before the first delivery day this workflow forecasts; it must
       # not lie after it. The networks no longer run.
       T0FT_FROM: ${{ vars.PEP_T0FT_FROM || '2026-12-13' }}
-      # From this UTC delivery day on, Sundays and German federal holidays carry the
-      # zero-shot t0 (its log, not recalibrated) instead of the fine-tuned one. Earlier days
-      # keep their published blocks.
-      ZS_OFFDAYS_FROM: ${{ vars.PEP_ZS_OFFDAYS_FROM || '2026-12-21' }}
+      # From this UTC delivery day on, the fine-tuned and the zero-shot t0 averaged: 80/20,
+      # on Sundays and federal holidays October to March 50/50 (production/mix.ft_share).
+      # Earlier days keep their published blocks.
+      T0_BLEND_FROM: ${{ vars.PEP_T0_BLEND_FROM || '2026-12-23' }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v9.0.0
@@ -159,7 +159,7 @@ jobs:
           --primary "$PRIMARY"
           $( [ -n "$MIX_FROM" ] && echo --mix-from "$MIX_FROM" )
           --t0ft-from "$T0FT_FROM"
-          --zs-offdays-from "$ZS_OFFDAYS_FROM"
+          --t0-blend-from "$T0_BLEND_FROM"
           $( [ -f models/t0_nofuel.pt ] && echo --t0-all-checkpoint models/t0_nofuel.pt )
           ${{ env.SLOT != '0915' && '--allow-ens-fallback' || '' }}
           ${{ env.SLOT != '0915' && '--allow-load-surrogate' || '' }}

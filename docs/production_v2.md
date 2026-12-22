@@ -354,15 +354,16 @@ workflows `train-nets.yml` (new) and `publish-forecast.yml` (bundle download).
   still applies to them). A day from the cut-over on without its rows (weights missing or
   the step failed) keeps whatever block it had, which is none once the networks no longer
   run: the site then shows LEAR for that day.
-- **Sundays and federal holidays** (`--zs-offdays-from YYYY-MM-DD`, workflow variable
-  `PEP_ZS_OFFDAYS_FROM`, default 2026-12-21): from that delivery day on, Sundays and
-  German federal holidays (UTC delivery day, `mix.is_offday`) carry the zero-shot t0
-  instead: its log rows (`t0_log/`) on the 99-level grid, not recalibrated, quarters
-  from the fine-tuned t0's logged shape, `model` "t0-beta foundation model (zero-shot),
-  21 levels on the 99-level grid". The fine-tuned t0 still runs and logs on those days.
-  An off-day without 24 zero-shot rows keeps the fine-tuned t0. On 72 replayed days
-  (2026-09-30 to 2026-12-11) the zero-shot model had the lower error on Sundays
-  (MAE 15.3 against 19.5 EUR/MWh); Saturdays and working days stay with the fine-tuned t0.
+- **Blend with the zero-shot t0** (`--t0-blend-from YYYY-MM-DD`, workflow variable
+  `PEP_T0_BLEND_FROM`, default 2026-12-23): from that delivery day on, the block carries
+  the fine-tuned and the zero-shot t0 averaged level by level (`mix.ft_share`): 80 %
+  fine-tuned, and 50 % on Sundays and German federal holidays from October to March (UTC
+  delivery day). Recalibrated on the same average of both models' past forecasts (days
+  both have, so from 2026-09-30), quarters from the fine-tuned t0's logged shape, `model`
+  "t0-beta, fine-tuned and zero-shot averaged, on the 99-level grid, recalibrated". Both
+  models keep their own logs. A day without 24 zero-shot rows of the same edition keeps
+  the fine-tuned t0 alone. On 79 days (2026-09-30 to 2026-12-21, partly replayed) pinball
+  was 7.01 against 7.32 for the fine-tuned t0 alone.
 
 ## Website (live; source in `site/`)
 

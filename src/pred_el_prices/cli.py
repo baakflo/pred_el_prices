@@ -247,11 +247,11 @@ def main() -> None:
         "quarters flat; earlier days keep their blocks. Needs --site-models nets",
     )
     fc.add_argument(
-        "--zs-offdays-from",
+        "--t0-blend-from",
         default=None,
-        help="UTC delivery day (YYYY-MM-DD): from it on, Sundays and German federal "
-        "holidays carry the zero-shot t0 (t0_log/, not recalibrated) instead of the "
-        "fine-tuned one. Needs --t0ft-from and --t0-shadow on the forecast slots",
+        help="UTC delivery day (YYYY-MM-DD): from it on, the fine-tuned and the zero-shot t0 "
+        "averaged (80/20, on Sundays and federal holidays October to March 50/50). Needs "
+        "--t0ft-from and --t0-shadow on the forecast slots",
     )
     fc.add_argument(
         "--site-models",
@@ -574,13 +574,13 @@ def main() -> None:
                 date.fromisoformat(args.t0ft_from)
             except ValueError:
                 parser.error(f"--t0ft-from: YYYY-MM-DD, not {args.t0ft_from!r}")
-        if args.zs_offdays_from is not None:
+        if args.t0_blend_from is not None:
             if args.t0ft_from is None:
-                parser.error("--zs-offdays-from needs --t0ft-from")
+                parser.error("--t0-blend-from needs --t0ft-from")
             try:
-                date.fromisoformat(args.zs_offdays_from)
+                date.fromisoformat(args.t0_blend_from)
             except ValueError:
-                parser.error(f"--zs-offdays-from: YYYY-MM-DD, not {args.zs_offdays_from!r}")
+                parser.error(f"--t0-blend-from: YYYY-MM-DD, not {args.t0_blend_from!r}")
 
         run_daily(
             cache_dir=args.cache_dir,
@@ -600,7 +600,7 @@ def main() -> None:
             primary=args.primary,
             mix_from=args.mix_from,
             t0ft_from=args.t0ft_from,
-            zs_offdays_from=args.zs_offdays_from,
+            t0_blend_from=args.t0_blend_from,
         )
     elif args.command == "train-nets":
         import time

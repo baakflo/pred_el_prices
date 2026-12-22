@@ -323,7 +323,7 @@ def write_site_json(
     primary: str = "nets",
     mix_from: str | None = None,
     t0ft_from: str | None = None,
-    zs_offdays_from: str | None = None,
+    t0_blend_from: str | None = None,
 ) -> None:
     """Derive latest.json, history.json and days/*.json from the logs + known prices.
 
@@ -348,8 +348,8 @@ def write_site_json(
     `t0ft_from` (YYYY-MM-DD, site models ("nets",) only): from that delivery day on the
     `nets` block carries the fine-tuned t0 alone, recalibrated, flat quarters
     (production/mix.t0ft_block_days, its own `model` label); days before it keep what the
-    settings above give them. `zs_offdays_from` (YYYY-MM-DD, with `t0ft_from`): from that
-    delivery day on, Sundays and German federal holidays carry the zero-shot t0 instead.
+    settings above give them. `t0_blend_from` (YYYY-MM-DD, with `t0ft_from`): from that
+    delivery day on, the fine-tuned and the zero-shot t0 averaged (mix.ft_share).
     """
     from pred_el_prices.production import site as nets_site
 
@@ -385,7 +385,7 @@ def write_site_json(
 
         model_days["nets"] = t0ft_block_days(
             model_days["nets"], out_dir, pd.Timestamp(t0ft_from, tz="UTC"), prices,
-            pd.Timestamp(zs_offdays_from, tz="UTC") if zs_offdays_from else None,
+            pd.Timestamp(t0_blend_from, tz="UTC") if t0_blend_from else None,
         )  # fmt: skip
     if extra:
         from pred_el_prices.production.mix import site_days
@@ -1107,7 +1107,7 @@ def run_daily(
     primary: str = "nets",
     mix_from: str | None = None,
     t0ft_from: str | None = None,
-    zs_offdays_from: str | None = None,
+    t0_blend_from: str | None = None,
 ) -> Path | None:
     """Produce and publish the forecast for the next UTC day. Idempotent per day.
 
@@ -1121,7 +1121,7 @@ def run_daily(
     weights on forecast runs of both editions (production/t0_all_shadow.py,
     t0_nofuel_log/), with or without the nets; every run with the nets also logs the
     equal-weight nets + t0 mix to mix_log/ (published_mix_step). Fail-soft.
-    `site_models`, `primary`, `mix_from`, `t0ft_from`, `zs_offdays_from`: the site's model blocks and
+    `site_models`, `primary`, `mix_from`, `t0ft_from`, `t0_blend_from`: the site's model blocks and
     published model, see write_site_json. Every slot of a deployment must pass the same
     values, the refresh slots included.
 
@@ -1150,7 +1150,7 @@ def run_daily(
         "primary": primary,
         "mix_from": mix_from,
         "t0ft_from": t0ft_from,
-        "zs_offdays_from": zs_offdays_from,
+        "t0_blend_from": t0_blend_from,
     }
 
     if refresh_only:

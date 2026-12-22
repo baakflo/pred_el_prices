@@ -198,7 +198,7 @@ def test_run_daily_publishes_the_t0_all_mix_in_both_editions(tmp_path, monkeypat
     assert args[2] == "T0ALL" and kw["label"] == mix.WITH_T0_ALL and args[4] is evening
     assert calls[3][2] == {
         "site_models": ("nets",), "primary": "mix", "mix_from": delivery, "t0ft_from": None,
-        "zs_offdays_from": None,
+        "t0_blend_from": None,
     }  # fmt: skip
 
 
@@ -276,36 +276,56 @@ def test_the_fine_tuned_t0_recalibrates_on_its_own_seed_and_log(tmp_path):
     assert "t0_recal_days" not in raw
 
 
-def test_sundays_and_federal_holidays_carry_the_zero_shot_t0(tmp_path):
+def test_the_blend_shares_by_day():
+    share = {d: mix.ft_share(pd.Timestamp(d, tz="UTC")) for d in (
+        "2026-12-23", "2026-12-25", "2026-12-26", "2026-12-27", "2026-10-31", "2026-08-02", "2027-05-01",
+    )}  # fmt: skip
+    # working day, two holidays, a winter Sunday | regional holiday, summer Sunday and holiday
+    assert list(share.values()) == [0.8, 0.5, 0.5, 0.5, 0.8, 0.8, 0.8]
+
+
+def test_the_blend_of_fine_tuned_and_zero_shot_t0_from_its_day_on(tmp_path):
     from pred_el_prices.production.t0_shadow import LOG_DIR as ZS_LOG_DIR
 
-    sat, sun, mon = (pd.Timestamp(d, tz="UTC") for d in DAYS)  # 2026-08-01 is a Saturday
-    assert [mix.is_offday(d) for d in (sat, sun, mon)] == [False, True, False]
-    assert mix.is_offday(pd.Timestamp("2026-12-25", tz="UTC"))  # a Friday
-    assert not mix.is_offday(pd.Timestamp("2026-10-31", tz="UTC"))  # regional only
-    meta = {"generated_utc": "g", "evening": False, "load_surrogate": False}
+    days = [pd.Timestamp(d, tz="UTC") for d in ("2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26")]
+    before, work, holiday, other_edition = days
+    meta = {"generated_utc": "g", "load_surrogate": False}
     dev = np.tile([-3.0, -1.0, 1.0, 3.0], (24, 1))
-    for day in DAYS:
-        ft = _t0(day).assign(**meta)
+    for day in days:
+        ft = _t0(DAYS[0]).assign(**meta, evening=False)
+        ft.index = pd.date_range(day, periods=24, freq="1h")
         ft[mix.QH_DEV] = dev
+        zs = (ft[Q_NAMES] - 20.0).assign(**meta, evening=day == other_edition)
         site._write_partitions(tmp_path / T.LOG_DIR, ft)
-        site._write_partitions(tmp_path / ZS_LOG_DIR, _t0(day, shift=-10.0).assign(**meta))
-    out = mix.t0ft_block_days({}, tmp_path, sat, None, sat)
-    assert (out[sat]["model_label"] == site.T0FT_LABEL).all()
-    assert (out[mon]["model_label"] == site.T0FT_LABEL).all()
-    rows = out[sun]
-    assert (rows["model_label"] == site.T0_OFFDAY_LABEL).all() and "t0_recal_days" not in rows
-    h, qh = rows[rows["kind"] == "h"], rows[rows["kind"] == "qh"]
-    # the zero-shot's hours (20 below the fine-tuned t0), the fine-tuned t0's shape
-    np.testing.assert_allclose(
-        h["q50"].to_numpy() - _t0(DAYS[1])["q50"].to_numpy(), -20.0, atol=1e-3
-    )
-    np.testing.assert_allclose(qh["q50"].to_numpy()[:4] - h["q50"].iloc[0], dev[0], atol=1e-3)
-    assert not rows["flat_quarters"].any()
-    # before the switch day, and without the switch, a Sunday keeps the fine-tuned t0
-    for from_day in ((mon,), ()):
-        kept = mix.t0ft_block_days({}, tmp_path, sat, None, *from_day)[sun]
-        assert (kept["model_label"] == site.T0FT_LABEL).all()
+        site._write_partitions(tmp_path / ZS_LOG_DIR, zs)
+    plain = mix.t0ft_block_days({}, tmp_path, before, None)
+    out = mix.t0ft_block_days({}, tmp_path, before, None, work)
+    shift = {d: (out[d][Q_COLS] - plain[d][Q_COLS]).to_numpy() for d in days}
+    for d, by in ((before, 0.0), (work, -4.0), (holiday, -10.0), (other_edition, 0.0)):
+        np.testing.assert_allclose(shift[d], by, atol=1e-3)  # hours and quarters alike
+        want = site.T0_BLEND_LABEL if by else site.T0FT_LABEL
+        assert (out[d]["model_label"] == want).all() and not out[d]["flat_quarters"].any()
+
+
+def test_the_blend_recalibrates_on_the_blended_history(tmp_path):
+    from pred_el_prices.production.t0_shadow import LOG_DIR as ZS_LOG_DIR
+
+    hours = pd.date_range("2026-10-01", periods=24 * 40, freq="1h", tz="UTC")
+    q = np.tile(np.linspace(-20, 20, len(Q_NAMES)), (len(hours), 1)) + 50.0
+    ft = pd.DataFrame(q, index=hours, columns=Q_NAMES)
+    zs = ft - 10.0
+    prices = pd.Series(50.0 + 15.0 * np.sin(np.arange(len(hours))), index=hours)
+    meta = {"generated_utc": "g", "evening": False, "load_surrogate": False}
+    ft.iloc[:-24].to_parquet(tmp_path / site.T0FT_SEED_NAME)
+    zs.iloc[24 * 5 : -24].to_parquet(tmp_path / site.T0_SEED_NAME)  # five days shorter
+    site._write_partitions(tmp_path / T.LOG_DIR, ft.iloc[-24:].assign(**meta))
+    site._write_partitions(tmp_path / ZS_LOG_DIR, zs.iloc[-24:].assign(**meta))
+    day = hours[-24]
+    rows = mix.t0ft_block_days({}, tmp_path, day, prices, day)[day]
+    assert int(rows["t0_recal_days"].iloc[0]) == 33  # days both have, <= D-2
+    both = mix.blend_t0(ft, zs.iloc[24 * 5 :])
+    want, _ = mix.T0Calibration(both, prices).hourly(both.iloc[-24:])
+    np.testing.assert_allclose(rows.loc[rows["kind"] == "h", Q_COLS], want, atol=1e-3)
 
 
 def test_the_fine_tuned_t0_quarters_follow_its_logged_shape(tmp_path):

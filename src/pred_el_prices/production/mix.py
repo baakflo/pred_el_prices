@@ -38,8 +38,9 @@ fine-tuned t0 without fuel rows alone (t0ft_block_days): its standing log rows
 `t0ft_pit_seed.parquet`, its fine-tuning run's out-of-sample forecasts, plus its log),
 quarters = the hours shifted by the 15-minute shape logged with them (t0_quarters; rows
 without it repeat the hour, `flat_quarters`), inside the site's `nets` block. No nets,
-no mix. With `--zs-offdays-from`, Sundays and German federal holidays from that day on
-carry the zero-shot t0 instead (its log rows, not recalibrated).
+no mix. With `--t0-blend-from`, days from that one on carry the fine-tuned and the
+zero-shot t0 averaged level by level (ft_share), recalibrated on the same average of
+their past forecasts.
 """
 
 from pathlib import Path
@@ -56,7 +57,7 @@ from pred_el_prices.production.site import (
     MIX_WITH_T0_ALL,
     Q_COLS,
     QUANTILES,
-    T0_OFFDAY_LABEL,
+    T0_BLEND_LABEL,
     T0_SEED_NAME,
     T0FT_LABEL,
     T0FT_LOG_DIR,
@@ -478,12 +479,29 @@ def is_offday(day: pd.Timestamp) -> bool:
     return day.dayofweek == 6 or year_shares(day.year).get(day.date()) == FEDERAL
 
 
+def ft_share(day: pd.Timestamp) -> float:
+    """The fine-tuned t0's weight in the blend for a delivery day (the zero-shot t0 has the
+    rest): 0.8, and 0.5 on Sundays and federal holidays from October to March."""
+    return 0.5 if is_offday(day) and day.month in (10, 11, 12, 1, 2, 3) else 0.8
+
+
+def blend_t0(ft: pd.DataFrame, zs: pd.DataFrame) -> pd.DataFrame:
+    """Fine-tuned and zero-shot t0 averaged level by level (T0_COLS) with each day's
+    ft_share, on the hours both have."""
+    idx = ft.index.intersection(zs.index)
+    days = idx.normalize()
+    share = {d: ft_share(d) for d in days.unique()}
+    w = np.array([share[d] for d in days])[:, None]
+    a, b = (x.loc[idx, T0_COLS].to_numpy(dtype=float) for x in (ft, zs))
+    return pd.DataFrame(w * a + (1 - w) * b, index=idx, columns=T0_COLS)
+
+
 def t0ft_block_days(
     nets_block: dict,
     out_dir: Path,
     since: pd.Timestamp,
     prices: pd.Series | None,
-    zs_offdays_from: pd.Timestamp | None = None,
+    blend_from: pd.Timestamp | None = None,
 ) -> dict:
     """{day: rows} the site's `nets` block publishes from the t0-only cut-over `since`.
 
@@ -496,12 +514,10 @@ def t0ft_block_days(
     shows LEAR alone). Earlier days keep `nets_block`'s rows. A day failing here keeps
     them too.
 
-    `zs_offdays_from`: from that delivery day on, Sundays and German federal holidays
-    (is_offday) carry the zero-shot t0 instead: its standing log rows on the 99-level
-    grid, quarters from the fine-tuned t0's logged shape of the day, labelled
-    T0_OFFDAY_LABEL. Not recalibrated: its PIT history is mostly working days, where it
-    runs low, and the correction pushes Sundays up. An off-day without 24 zero-shot rows
-    keeps the fine-tuned t0."""
+    `blend_from`: from that delivery day on, the day's rows are the blend with the
+    zero-shot t0 (blend_t0), recalibrated on the same blend of both histories, quarters
+    from the fine-tuned t0's logged shape, labelled T0_BLEND_LABEL. A day without 24
+    zero-shot rows of the same edition keeps the fine-tuned t0 alone."""
     out = dict(nets_block)
     log = read_t0(out_dir, T0FT_LOG_DIR)
     if log is None:
@@ -511,8 +527,12 @@ def t0ft_block_days(
         if prices is not None
         else None
     )
-    zs_log = read_t0(out_dir) if zs_offdays_from is not None else None
+    zs_log = read_t0(out_dir) if blend_from is not None else None
     zs_days = by_day(zs_log) if zs_log is not None else {}
+    blend_cal = None
+    if zs_days and prices is not None:
+        ft_hist = t0_history(out_dir, T0FT_SEED_NAME, T0FT_LOG_DIR)
+        blend_cal = T0Calibration(blend_t0(ft_hist, t0_history(out_dir)), prices)
     for day, t0 in by_day(log).items():
         if day < since:
             continue
@@ -520,11 +540,10 @@ def t0ft_block_days(
             print(f"site: t0-ft rows for {day:%Y-%m-%d} incomplete ({len(t0)} hours), not used")
             continue
         try:
-            zs = zs_days.get(day) if zs_days and day >= zs_offdays_from and is_offday(day) else None
-            if zs is not None and len(zs) == 24:
-                shape = t0[[c for c in QH_DEV if c in t0]]
-                zs = zs.drop(columns=QH_DEV, errors="ignore").join(shape)
-                out[day] = t0_site_rows(zs, None).assign(model_label=T0_OFFDAY_LABEL)
+            zs = zs_days.get(day) if blend_from is not None and day >= blend_from else None
+            if zs is not None and len(zs) == 24 and _flag(zs, "evening") == _flag(t0, "evening"):
+                rows = t0.drop(columns=T0_COLS).join(blend_t0(t0, zs))
+                out[day] = t0_site_rows(rows, None, blend_cal).assign(model_label=T0_BLEND_LABEL)
                 continue
             out[day] = t0_site_rows(t0, None, cal).assign(model_label=T0FT_LABEL)
         except Exception as e:  # noqa: BLE001 - one day's block, never the site
