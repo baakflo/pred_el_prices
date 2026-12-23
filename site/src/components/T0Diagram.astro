@@ -1,6 +1,6 @@
 ---
 /*
- * The fine-tuned t0 as a flow: five input groups cut into patches, the
+ * t0-beta (original and fine-tuned) as a flow: five input groups cut into patches, the
  * transformer block, and the hourly percentile band. Static inline SVG.
  */
 const { labels: t, lang } = Astro.props;
@@ -99,8 +99,8 @@ const traces = [
     <text x="67" y="170" text-anchor="middle">{t.out}</text>
     <text x="67" y="191" text-anchor="middle">{t.perHour}</text>
   </g>
-  <text x="190" y="226" text-anchor="middle" class="caption">{t.patches}</text>
-  <text x="294" y="207" text-anchor="middle" class="caption">256M</text>
+  <text x="190" y="207" text-anchor="middle" class="caption">{t.patches}</text>
+  <text x="294" y="226" text-anchor="middle" class="caption">{t.blockSub}</text>
 </svg>
 <style>
   .t0-flow {

@@ -12,12 +12,17 @@ the same afternoon, and every day is scored.
 
 ## What is published
 
-The published forecast comes from one model: **t0-beta**, a time-series
-foundation model by The Forecasting Company, fine-tuned here on German price
-data. Its inputs are load, own wind and solar forecasts, the neighbours' load
-and the calendar. It needs no fuel prices. Its 21 quantile levels per hour are
-placed on a 99-level grid and recalibrated every day on the last 365 days.
-Quarter-hours repeat their hour. The weights are in the
+The published forecast is the average of two versions of
+[**t0-beta**](https://huggingface.co/theforecastingcompany/t0-beta), a
+time-series foundation model by The Forecasting Company: the original
+(zero-shot) and one fine-tuned here on German price data. The fine-tuned version
+has a weight of 80 %, or 50 % on Sundays and federal holidays from October to
+March. Its inputs
+are load, own wind and solar forecasts, the neighbours' load and the calendar.
+The original reads residual load and holidays. Neither needs fuel prices. The 21
+averaged quantile levels per hour are placed on a 99-level grid and recalibrated
+every day on their own past errors, at most 365 days. Quarter-hours shift each
+hour by a learned within-hour shape. The fine-tuned weights are in the
 [t0-nofuel release](https://github.com/baakflo/pred_el_prices/releases/tag/t0-nofuel).
 
 Earlier days in the record were published by 24 neural networks (12 quantile

@@ -33,6 +33,14 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
     >
       {hero.title}
     </h1>
+    <p class="mt-1 text-sm text-text-secondary md:mt-2 md:text-base">
+      {hero.model.before}<a
+        href={siteConfig.t0Url}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-accent underline underline-offset-2 hover:text-accent-hover">{hero.model.link}</a
+      >{hero.model.after}
+    </p>
     <div id="live-root" data-lang={lang} class="mt-2 md:mt-3"></div>
     <!-- scroll nudge: desktop only — on phones the hero already fills the
          viewport and the chevron would land below the fold, inviting a
@@ -182,7 +190,7 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
     </header>
     <!--
       Model explainer: three tabs (CSS radios, zero JS — the receipts'
-      pattern). First the live model, the fine-tuned t0, with its diagram;
+      pattern). First the live model, t0-beta, with its diagram;
       then the two network kinds that made the forecast until 12 December
       2026, each with a simple diagram and an "earlier model" note. The
       networks' shared parts (inputs, the steps from 24 networks to one
@@ -207,7 +215,7 @@ const { hero, sections, about, receipts, netsModel } = content[lang];
             <div class="test-result">
               <h3>{lang==="en"?"What fine-tuning changed":"Effekt des Nachtrainings"}</h3>
               <p>{lang==="en"?"On 72 held-out days, fine-tuning reduced pinball loss, a measure of error in the price ranges. Lower is better.":"An 72 unabhängigen Testtagen sank der Pinball-Verlust. Je kleiner dieser Wert, desto genauer sind die Preisspannen."}</p>
-              <div class="bench"><span>{lang==="en"?"Pretrained":"Vortrainiert"}</span><b>{lang==="en"?"8.27":"8,27"} €/MWh</b></div>
+              <div class="bench"><span>Original</span><b>{lang==="en"?"8.27":"8,27"} €/MWh</b></div>
               <div class="bench tuned"><span>{lang==="en"?"Fine-tuned":"Nachtrainiert"}</span><b>{lang==="en"?"7.52":"7,52"} €/MWh</b></div>
             </div>
           </div>

@@ -8,6 +8,8 @@ export const siteConfig = {
   repoUrl: "https://github.com/baakflo/pred_el_prices",
   /** The study the model is taken from (open access). */
   learPaperUrl: "https://doi.org/10.1016/j.apenergy.2021.116983",
+  /** The original model and its authors (model card). */
+  t0Url: "https://huggingface.co/theforecastingcompany/t0-beta",
   author: "Florian Baakes",
   brand: "BAAKES · SYSTEMS MODELING",
 } as const;
@@ -17,12 +19,14 @@ export const content = {
     meta: {
       title: "predict · day-ahead price forecast",
       description:
-        "Probabilistic day-ahead electricity price forecasts for DE-LU: price ranges for every hour from a time-series foundation model fine-tuned for this market, published daily before the auction closes.",
+        "Probabilistic day-ahead electricity price forecasts for DE-LU: price ranges for every hour from t0-beta by The Forecasting Company, averaged with our version fine-tuned for this market. Published daily before the auction closes.",
       ogLocale: "en_US",
     },
     /* One plain line saying what the chart shows. The chart carries the rest. */
     hero: {
       title: "Day-ahead electricity prices",
+      /* credit line under the title: before + link + after */
+      model: { before: "Average of ", link: "t0-beta by The Forecasting Company", after: " and our fine-tuned version of it" },
       nudge: "Walk through one day",
     },
     sections: {
@@ -30,7 +34,7 @@ export const content = {
       model: { heading: "How t0-beta works" },
       track: {
         heading: "Forecast accuracy",
-        lede: "Published forecasts versus auction prices over 60 days. Since 13 December, t0-beta has produced the forecast on its own.",
+        lede: "Published forecasts versus auction prices over 60 days. Since 13 December the forecast comes from our fine-tuned t0-beta, and since 23 December from its average with the original.",
       },
     },
     /*
@@ -39,12 +43,12 @@ export const content = {
      * PRICE_BOUNDS), experiments/qnn_de.py (fuel_cost), models/qh_shape.py.
      */
     netsModel: {
-      lede: "We fine-tuned t0-beta on German day-ahead prices. It estimates a range of prices for each hour, then we adjust those ranges using the past year of forecast errors.",
+      lede: "The forecast averages two versions of t0-beta: the original by The Forecasting Company and ours, fine-tuned on German day-ahead prices. Each estimates a range of prices for every hour. We adjust the averaged ranges using past forecast errors.",
       tabsAria: "Model",
       tabs: { t0: "t0-beta", quantile: "Earlier quantile network", jsu: "Earlier JSU network" },
-      /* Facts: the published model is "t0-beta fine-tuned ...
-         recalibrated" (production/site.py T0FT_LABEL), from
-         delivery day 2026-12-13; the fine-tuned weights are the t0-nofuel
+      /* Facts: from delivery day 2026-12-23 the published forecast is the
+         average of the fine-tuned and the zero-shot t0 (production/mix.py
+         ft_share, blend_t0); 2026-12-13..22 the fine-tuned t0 alone; the fine-tuned weights are the t0-nofuel
          release of the code repo. Second fit from delivery day 2026-12-17
          (docs/production_v2.md); test numbers: its replayed forecasts for
          72 days, 2026-09-30..2026-12-11, against the zero-shot log. Named as a third-party model; no
@@ -54,7 +58,7 @@ export const content = {
           "A transformer for time series by The Forecasting Company, with 256 million parameters and open weights (Apache-2.0). Its authors pretrained it on many series.",
           "It reads the past of the price and of the input rows in patches and outputs percentiles for the next hours.",
           "Fine-tuned on German day-ahead prices: all weights, 1,801 days from October 2021 to September 2026, pinball loss. The number of training steps was set on a separate validation year. The weights are public on GitHub.",
-          "Test on 72 days it never saw, from 30 September to 11 December 2026: pinball loss 7.52 €/MWh after recalibration, against 8.27 for the same model without fine-tuning.",
+          "Test on 72 days it never saw, from 30 September to 11 December 2026: pinball loss 7.52 €/MWh after recalibration, against 8.27 for the original. Both were tested alone, before we averaged them.",
         ],
         inputs: [
           "Hourly prices of the past 8,192 hours, about 341 days",
@@ -64,18 +68,19 @@ export const content = {
           "Holiday share and flags for Saturday, Sunday, Monday and bridge days",
         ],
         inputsNote:
-          "Eleven input rows besides the price. All are known before the auction closes at 12:00 the day before.",
+          "Our version reads eleven input rows besides the price, the original only residual load and a holiday flag. All are known before the auction closes at 12:00 the day before.",
         stepsTitle: "From t0 to the forecast",
         steps: [
-          "t0 gives 21 percentile levels for each hour of the delivery day.",
-          "They are put on the site's 99-level grid.",
-          "Recalibrated on its own errors of the past 365 days.",
+          "Each version gives 21 percentile levels for each hour of the delivery day.",
+          "They are averaged level by level: 80% fine-tuned, 20% original. On Sundays and federal holidays from October to March, half each.",
+          "The average is put on the site's 99-level grid.",
+          "Recalibrated on its own errors since autumn 2026, at most 365 days.",
           "Quarter-hours shift each hour by a within-hour shape learned from past 15-minute prices.",
         ],
         learNote:
           "LEAR, the linear model that made the forecast until 26 September 2026, still runs in the background as a fallback.",
         diagram: {
-          aria: "t0-beta: past prices and eleven input rows, read in patches by a transformer, 21 percentiles per hour, then recalibrated.",
+          aria: "t0-beta: past prices and eleven input rows, read in patches by a transformer in two versions, original and fine-tuned. 21 percentiles per hour, averaged and recalibrated.",
           inputs: [
             "price · 8,192 h",
             "load + residual load",
@@ -85,7 +90,7 @@ export const content = {
           ],
           patches: "patches",
           block: "t0-beta",
-          blockSub: "256M · fine-tuned",
+          blockSub: "original + fine-tuned",
           out: "21 percentiles",
           outSub: "→ 99 · recalibrated",
           perHour: "per hour",
@@ -272,11 +277,12 @@ export const content = {
     meta: {
       title: "predict · Day-Ahead-Preisprognose",
       description:
-        "Probabilistische Day-Ahead-Strompreisprognosen für DE-LU: Preisspannen für jede Stunde aus einem Zeitreihen-Foundation-Model, nachtrainiert für diesen Markt, täglich vor Auktionsschluss veröffentlicht.",
+        "Probabilistische Day-Ahead-Strompreisprognosen für DE-LU: Preisspannen für jede Stunde aus t0-beta von The Forecasting Company, gemittelt mit unserer für diesen Markt nachtrainierten Version. Täglich vor Auktionsschluss veröffentlicht.",
       ogLocale: "de_DE",
     },
     hero: {
       title: "Day-Ahead-Strompreise",
+      model: { before: "Mittelwert aus ", link: "t0-beta von The Forecasting Company", after: " und unserer nachtrainierten Version" },
       nudge: "Einen Tag durchgehen",
     },
     sections: {
@@ -284,11 +290,11 @@ export const content = {
       model: { heading: "So funktioniert t0-beta" },
       track: {
         heading: "Prognosegenauigkeit",
-        lede: "Die veröffentlichten Prognosen der letzten 60 Tage im Vergleich zu den Auktionspreisen. Seit dem 13. Dezember liefert t0-beta die Prognose allein.",
+        lede: "Die veröffentlichten Prognosen der letzten 60 Tage im Vergleich zu den Auktionspreisen. Seit dem 13. Dezember stammt die Prognose von unserem nachtrainierten t0-beta, seit dem 23. Dezember ist sie der Mittelwert aus ihm und dem Original.",
       },
     },
     netsModel: {
-      lede: "Wir haben t0-beta mit deutschen Day-Ahead-Preisen nachtrainiert. Das Modell schätzt für jede Stunde eine Preisspanne. Wir kalibrieren sie anhand der Prognosefehler des letzten Jahres.",
+      lede: "Die Prognose mittelt zwei Versionen von t0-beta: das Original von The Forecasting Company und unsere, nachtrainiert mit deutschen Day-Ahead-Preisen. Jede schätzt für jede Stunde eine Preisspanne. Die gemittelten Spannen kalibrieren wir anhand früherer Prognosefehler.",
       tabsAria: "Modell",
       tabs: { t0: "t0-beta", quantile: "Früheres Quantil-Netz", jsu: "Früheres JSU-Netz" },
       t0: {
@@ -296,7 +302,7 @@ export const content = {
           "Ein Transformer für Zeitreihen von The Forecasting Company, mit 256 Millionen Parametern und offenen Gewichten (Apache-2.0). Seine Autoren haben ihn auf vielen Zeitreihen vortrainiert.",
           "Er liest die Vergangenheit des Preises und der Eingabezeilen in Abschnitten (Patches) und gibt Perzentile für die nächsten Stunden aus.",
           "Nachtrainiert auf deutsche Day-Ahead-Preise: alle Gewichte, 1.801 Tage von Oktober 2021 bis September 2026, Pinball-Verlust. Die Zahl der Trainingsschritte wurde an einem separaten Validierungsjahr festgelegt. Die Gewichte sind auf GitHub öffentlich.",
-          "Test auf 72 Tagen, die das Modell nie gesehen hat, vom 30. September bis 11. Dezember 2026: Pinball-Verlust 7,52 €/MWh nach der Kalibrierung, gegenüber 8,27 für dasselbe Modell ohne Nachtraining.",
+          "Test auf 72 Tagen, die das Modell nie gesehen hat, vom 30. September bis 11. Dezember 2026: Pinball-Verlust 7,52 €/MWh nach der Kalibrierung, gegenüber 8,27 für das Original. Beide wurden einzeln getestet, noch ohne Mittelung.",
         ],
         inputs: [
           "Stündliche Preise der letzten 8.192 Stunden, etwa 341 Tage",
@@ -306,18 +312,19 @@ export const content = {
           "Feiertagsanteil und Merker für Samstag, Sonntag, Montag und Brückentage",
         ],
         inputsNote:
-          "Elf Eingabezeilen neben dem Preis. Alle sind vor Auktionsschluss um 12:00 am Vortag bekannt.",
+          "Unsere Version liest neben dem Preis elf Eingabezeilen, das Original nur die Residuallast und einen Feiertagsmerker. Alle sind vor Auktionsschluss um 12:00 am Vortag bekannt.",
         stepsTitle: "Von t0 zur Prognose",
         steps: [
-          "t0 gibt 21 Perzentilstufen für jede Stunde des Liefertags aus.",
-          "Sie werden auf das 99-Stufen-Raster der Seite gelegt.",
-          "Nachkalibriert auf den eigenen Fehlern der letzten 365 Tage.",
+          "Jede Version gibt 21 Perzentilstufen für jede Stunde des Liefertags aus.",
+          "Sie werden Stufe für Stufe gemittelt: 80 % nachtrainiert, 20 % Original. An Sonntagen und bundesweiten Feiertagen von Oktober bis März je zur Hälfte.",
+          "Das Mittel wird auf das 99-Stufen-Raster der Seite gelegt.",
+          "Nachkalibriert auf den eigenen Fehlern seit Herbst 2026, höchstens 365 Tage.",
           "Viertelstunden verschieben jede Stunde um einen Verlauf, gelernt aus vergangenen Viertelstundenpreisen.",
         ],
         learNote:
           "LEAR, das lineare Modell, das die Prognose bis zum 26. September 2026 erstellt hat, läuft im Hintergrund als Rückfallebene weiter.",
         diagram: {
-          aria: "t0-beta: frühere Preise und elf Eingabezeilen, in Abschnitten von einem Transformer gelesen, 21 Perzentile pro Stunde, danach kalibriert.",
+          aria: "t0-beta: frühere Preise und elf Eingabezeilen, in Abschnitten von einem Transformer in zwei Versionen gelesen, Original und nachtrainiert. 21 Perzentile pro Stunde, gemittelt und kalibriert.",
           inputs: [
             "Preis · 8.192 h",
             "Last + Residuallast",
@@ -327,7 +334,7 @@ export const content = {
           ],
           patches: "Patches",
           block: "t0-beta",
-          blockSub: "256M · nachtrainiert",
+          blockSub: "Original + nachtrainiert",
           out: "21 Perzentile",
           outSub: "→ 99 · kalibriert",
           perHour: "pro Stunde",
@@ -566,8 +573,8 @@ export const vizLabels: Record<Lang, Record<string, string>> = {
     pipeLate2: "18:00, 6 h after the gate",
     pipeActual: "actual from 12:45",
     pipeModelName: "t0-beta",
-    pipeModelMeta1: "fine-tuned for DE-LU",
-    pipeModelMeta2: "then recalibrated",
+    pipeModelMeta1: "original + fine-tuned",
+    pipeModelMeta2: "averaged, recalibrated",
     pipeOutName: "hourly ranges",
     pipeOutMeta: "published before the auction",
     pipeStage1Title: "Data arrives",
@@ -634,8 +641,8 @@ export const vizLabels: Record<Lang, Record<string, string>> = {
     pipeLate2: "18:00, 6 h nach Auktionsschluss",
     pipeActual: "Ist-Preis ab 12:45",
     pipeModelName: "t0-beta",
-    pipeModelMeta1: "nachtrainiert für DE-LU",
-    pipeModelMeta2: "danach kalibriert",
+    pipeModelMeta1: "Original + nachtrainiert",
+    pipeModelMeta2: "gemittelt, kalibriert",
     pipeOutName: "Spannen pro Stunde",
     pipeOutMeta: "veröffentlicht vor Auktionsschluss",
     pipeStage1Title: "Daten treffen ein",
