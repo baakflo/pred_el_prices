@@ -8,8 +8,6 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from tests.test_qnn_rework import _dataset
-
 from pred_el_prices.experiments import qnn_de, t0_offset
 from pred_el_prices.models.offset import (
     W_MAX,
@@ -19,6 +17,7 @@ from pred_el_prices.models.offset import (
     fit_predict,
 )
 from pred_el_prices.production.t0_shadow import LEVELS, Q_NAMES
+from test_qnn_rework import _dataset
 
 
 def _t0(ds: pd.DataFrame, seed: int = 1, skip_day: str | None = None) -> pd.DataFrame:
