@@ -17,9 +17,11 @@ def rmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
 
 
 def smape(y_true: np.ndarray, y_pred: np.ndarray) -> float:
-    """Symmetric MAPE in percent, epftoolbox definition."""
-    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
-    return float(100 * np.mean(2 * np.abs(y_pred - y_true) / (np.abs(y_true) + np.abs(y_pred))))
+    """Symmetric MAPE in percent, epftoolbox definition (0/0 defined as 0)."""
+    y_true, y_pred = np.asarray(y_true, dtype=float), np.asarray(y_pred, dtype=float)
+    denom = np.abs(y_true) + np.abs(y_pred)
+    ratio = np.where(denom == 0, 0.0, 2 * np.abs(y_pred - y_true) / np.where(denom == 0, 1.0, denom))
+    return float(100 * np.mean(ratio))
 
 
 def naive_forecast(prices: pd.Series, kind: str = "mixed") -> pd.Series:

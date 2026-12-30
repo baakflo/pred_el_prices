@@ -36,7 +36,8 @@ from tenacity import (
     wait_exponential,
 )
 
-from pred_el_prices.pipeline.entsoe import _is_retryable, month_ranges
+from pred_el_prices.pipeline.cache import atomic_to_parquet, atomic_write_text
+from pred_el_prices.pipeline.entsoe import _is_retryable, describe_error, month_ranges
 
 PENDING_FILE = "_pending.json"
 
@@ -87,13 +88,7 @@ def _wait_policy(retry_state):
     return default
 
 
-def _describe_error(exc: BaseException) -> str:
-    """Short, secret-free description for warning logs (never the request
-    URL, which carries the API token as a query parameter)."""
-    response = getattr(exc, "response", None)
-    if response is not None:
-        return f"HTTP {response.status_code}"
-    return type(exc).__name__
+_describe_error = describe_error
 
 
 @retry(
@@ -205,7 +200,7 @@ def _write_revisions(revisions_dir: Path, label: str, df: pd.DataFrame) -> None:
     if path.exists():
         df = pd.concat([pd.read_parquet(path), df], ignore_index=True)
         df = df.drop_duplicates(["mrid", "revision", "start"])
-    df.to_parquet(path)
+    atomic_to_parquet(df, path)
 
 
 def _load_pending(revisions_dir: Path) -> dict:
@@ -221,7 +216,7 @@ def _load_pending(revisions_dir: Path) -> dict:
 
 
 def _save_pending(revisions_dir: Path, pending: dict) -> None:
-    (revisions_dir / PENDING_FILE).write_text(json.dumps(pending))
+    atomic_write_text(revisions_dir / PENDING_FILE, json.dumps(pending))
 
 
 def _existing_mrids(revisions_dir: Path) -> set[str]:
@@ -303,7 +298,7 @@ def backfill(
                 print(f"  WARNING: {zone} {label} month fetch failed: {_describe_error(exc)}; "
                       f"stopping {zone} here (resumable)", flush=True)
                 break
-            latest.to_parquet(latest_dir / f"{label}.parquet")
+            atomic_to_parquet(latest, latest_dir / f"{label}.parquet")
 
             candidates = []
             n_ok = 0
@@ -352,6 +347,5 @@ def fetch_installed_capacity(
         combined.index = combined.index.tz_convert("UTC")
         combined.index.name = "year"
         out_dir = cache_root / "outages" / zone
-        out_dir.mkdir(parents=True, exist_ok=True)
-        combined.to_parquet(out_dir / "installed_capacity.parquet")
+        atomic_to_parquet(combined, out_dir / "installed_capacity.parquet")
         print(f"{zone} installed_capacity: {len(combined)} year(s)", flush=True)

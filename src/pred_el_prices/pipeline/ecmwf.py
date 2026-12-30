@@ -35,6 +35,7 @@ import pandas as pd
 import requests
 import xarray as xr
 
+from pred_el_prices.pipeline.cache import atomic_to_parquet
 from pred_el_prices.pipeline.dwd import LAT_MAX, LAT_MIN, LON_MAX, LON_MIN, aggregate_members
 
 # Identical files are published to several channels; a throttled attempt
@@ -103,7 +104,8 @@ def _get(path: str, headers: dict | None = None) -> requests.Response:
     backoff = 5.0
     last: requests.Response | requests.RequestException | None = None
     while True:
-        codes = []
+        by_mirror: dict[str, int] = {}
+        last_404: requests.Response | None = None
         for base in MIRRORS:
             time.sleep(REQUEST_PACING_S)
             try:
@@ -113,10 +115,23 @@ def _get(path: str, headers: dict | None = None) -> requests.Response:
                 continue
             if resp.ok:
                 return resp
-            codes.append(resp.status_code)
+            by_mirror[base] = resp.status_code
+            if resp.status_code == 404:
+                last_404 = resp
             last = resp
-        if codes and all(c == 404 for c in codes):
-            last.raise_for_status()  # absent on every mirror: no point retrying
+        # Absent on every mirror, OR absent on both non-S3 mirrors while S3
+        # gave its deterministic 503/403 throttle — never abort on a single 404
+        # when other mirrors had transient network errors.
+        all_404 = len(by_mirror) == len(MIRRORS) and all(c == 404 for c in by_mirror.values())
+        non_s3 = [m for m in MIRRORS if "s3.amazonaws.com" not in m]
+        non_s3_404 = (
+            bool(non_s3)
+            and len(by_mirror) == len(MIRRORS)
+            and all(by_mirror.get(m) == 404 for m in non_s3)
+            and all(by_mirror.get(m) in (403, 404, 503) for m in MIRRORS if m not in non_s3)
+        )
+        if (all_404 or non_s3_404) and last_404 is not None:
+            last_404.raise_for_status()
         if time.monotonic() + backoff >= deadline:
             break
         time.sleep(backoff + random.uniform(0, 20))
@@ -230,18 +245,18 @@ def _open_var(path: Path, short_name: str) -> xr.DataArray | None:
     """
 
     def _open(data_type: str) -> xr.DataArray | None:
-        ds = xr.open_dataset(
+        with xr.open_dataset(
             path,
             engine="cfgrib",
             backend_kwargs={
                 "indexpath": "",
                 "filter_by_keys": {"dataType": data_type, "shortName": short_name},
             },
-        )
-        if not ds.data_vars:
-            return None
-        (name,) = ds.data_vars
-        return ds[name]
+        ) as ds:
+            if not ds.data_vars:
+                return None
+            (name,) = ds.data_vars
+            return ds[name].load()
 
     pf = _open("pf")
     if pf is None:
@@ -295,8 +310,7 @@ def archive_run(run_date: date, archive_dir: Path, run_hour: int = 0) -> Path:
 
     result = pd.concat(frames, ignore_index=True)
     result["run_time"] = run_time
-    out.parent.mkdir(parents=True, exist_ok=True)
-    result.to_parquet(out, index=False)
+    atomic_to_parquet(result, out, index=False)
     print(f"archived {len(result)} rows -> {out}")
     return out
 

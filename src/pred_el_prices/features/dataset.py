@@ -24,6 +24,7 @@ import pandas as pd
 
 from pred_el_prices.features.tso_areas import fill_de_forecast
 from pred_el_prices.pipeline import cache
+from pred_el_prices.pipeline.cache import atomic_to_parquet, atomic_write_text
 from pred_el_prices.pipeline.entsoe import resample_hourly
 
 # output column -> (entsoe dataset, entsoe column, smard dataset, smard column)
@@ -64,8 +65,12 @@ FUEL_SETTLEMENT_LAG_DAYS = 2
 
 def build_dataset(cache_root: Path) -> tuple[pd.DataFrame, dict]:
     """Hourly UTC table: target price + leakage-safe features, plus a build summary."""
-    prices = resample_hourly(cache.load(cache_root, "entsoe/day_ahead_prices"))["price_eur_mwh"]
-    prices = prices.dropna()
+    raw_prices = cache.load(cache_root, "entsoe/day_ahead_prices")
+    prices = (
+        resample_hourly(raw_prices)["price_eur_mwh"].dropna()
+        if not raw_prices.empty and "price_eur_mwh" in raw_prices.columns
+        else pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"), name="price_eur_mwh")
+    )
     # The target gets the same fallback ladder as the site prices: all three
     # outlets publish the identical EPEX auction result at the same moment,
     # so patching costs no leakage. SMARD alone carried the 2026-08-30
@@ -93,8 +98,18 @@ def build_dataset(cache_root: Path) -> tuple[pd.DataFrame, dict]:
 
     patches: dict = {}
     for col, (e_ds, e_col, s_ds, s_col) in FORECAST_SOURCES.items():
-        primary = resample_hourly(cache.load(cache_root, e_ds)[[e_col]])[e_col].reindex(index)
-        fallback = cache.load(cache_root, s_ds)[s_col].reindex(index)
+        e_df = cache.load(cache_root, e_ds)
+        primary = (
+            resample_hourly(e_df[[e_col]])[e_col].reindex(index)
+            if not e_df.empty and e_col in e_df.columns
+            else pd.Series(float("nan"), index=index, dtype=float)
+        )
+        s_df = cache.load(cache_root, s_ds)
+        fallback = (
+            s_df[s_col].reindex(index)
+            if not s_df.empty and s_col in s_df.columns
+            else pd.Series(float("nan"), index=index, dtype=float)
+        )
         gaps = primary.isna() & fallback.notna()
         merged = primary.where(~gaps, fallback)
         # last rung: a TSO that never submitted (2026-10-24, TransnetBW) leaves the
@@ -165,7 +180,6 @@ def build_dataset(cache_root: Path) -> tuple[pd.DataFrame, dict]:
 
 def write_dataset(cache_root: Path, out_path: Path) -> dict:
     df, summary = build_dataset(cache_root)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(out_path)
-    out_path.with_suffix(".json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    atomic_to_parquet(df, out_path)
+    atomic_write_text(out_path.with_suffix(".json"), json.dumps(summary, indent=2))
     return summary

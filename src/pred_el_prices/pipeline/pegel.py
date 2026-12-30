@@ -21,6 +21,8 @@ import pandas as pd
 import requests
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from pred_el_prices.pipeline.cache import atomic_to_parquet
+
 BASE_URL = "https://www.pegelonline.wsv.de/webservices/rest-api/v2"
 STATION = "KAUB"
 TIMESERIES = ("W", "Q")  # water level [cm], discharge [m^3/s]
@@ -60,7 +62,8 @@ def archive_window(archive_dir: Path, now: datetime | None = None) -> list[Path]
         dest = archive_dir / f"pegel-kaub/{day:%Y}/pegel-kaub_{day:%Y%m%d}.parquet"
         if dest.exists():
             continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        day_rows.sort_values(["timeseries", "timestamp"]).reset_index(drop=True).to_parquet(dest)
+        atomic_to_parquet(
+            day_rows.sort_values(["timeseries", "timestamp"]).reset_index(drop=True), dest
+        )
         written.append(dest)
     return written

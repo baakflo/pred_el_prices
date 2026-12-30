@@ -82,6 +82,7 @@ def hinge_features(rl: np.ndarray, quantiles: tuple[float, float]) -> np.ndarray
     window = rl[:-1]
     k_lo, k_hi = np.quantile(window, quantiles)
     mad = np.median(np.abs(window - np.median(window))) / 0.6745
+    mad = mad if mad > 0 else 1.0
     return np.hstack([np.maximum(0.0, k_lo - rl), np.maximum(0.0, rl - k_hi)]) / mad
 
 
@@ -121,10 +122,14 @@ def forecast_day(
     out = np.empty((1, 24))
     n, p = xs_train.shape
     for h in range(24):
+        y_var = float(np.var(ys_train[:, h]))
+        if y_var == 0.0:
+            out[0, h] = float(ys_train[0, h])
+            continue
         # modern sklearn requires an explicit noise variance when n <= p (the
         # 56/84-day windows); the paper's old sklearn estimated it implicitly,
         # so short-window results may deviate slightly from the published ones
-        kwargs = {"noise_variance": float(np.var(ys_train[:, h]))} if n <= p + 1 else {}
+        kwargs = {"noise_variance": y_var} if n <= p + 1 else {}
         selector = LassoLarsIC(criterion="aic", max_iter=2500, **kwargs)
         selector.fit(xs_train, ys_train[:, h])
         model = Lasso(alpha=selector.alpha_, max_iter=2500)

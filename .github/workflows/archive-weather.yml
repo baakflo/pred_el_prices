@@ -58,7 +58,7 @@ jobs:
 
       - name: Clone data repo
         run: >
-          git clone
+          git clone --depth 1
           "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_weather_archive.git"
           archive_repo
 
@@ -127,6 +127,7 @@ jobs:
           git commit -m "Benchmark $(date -u +%F)"
           for i in 1 2 3; do
             if git push; then exit 0; fi
+            git fetch --deepen=20 || true
             git pull --no-rebase --no-edit
           done
           echo "::error::benchmark push failed after 3 merge retries"
@@ -160,6 +161,7 @@ jobs:
           git commit -m "netztransparenz $(date -u +%F)"
           for i in 1 2 3; do
             if git push; then exit 0; fi
+            git fetch --deepen=20 || true
             git pull --no-rebase --no-edit
           done
           echo "::error::netztransparenz push failed after 3 merge retries"
@@ -197,6 +199,7 @@ jobs:
           git commit -m "Archive $(date -u +%F)"
           for i in 1 2 3; do
             if git push; then exit 0; fi
+            git fetch --deepen=20 || true
             git pull --no-rebase --no-edit
           done
           echo "::error::archive push failed after 3 merge retries"

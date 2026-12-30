@@ -67,15 +67,23 @@ def _mw(df: pd.DataFrame) -> np.ndarray:
 
 def _hourly_sum(rows: pd.DataFrame, index: pd.DatetimeIndex) -> np.ndarray:
     """Hour-averaged MW of all rows' [start, end) intervals on an hourly UTC index."""
-    minutes = np.zeros(len(index) * 60 + 1)
-    t0 = index[0]
-    s = ((rows["start"] - t0).dt.total_seconds() // 60).to_numpy()
-    e = ((rows["end"] - t0).dt.total_seconds() // 60).to_numpy()
+    if len(index) == 0:
+        return np.empty(0, dtype=float)
+    valid = rows[rows["start"].notna() & rows["end"].notna() & (rows["start"] < rows["end"])]
+    if valid.empty:
+        return np.zeros(len(index), dtype=float)
+    # Build on a contiguous hourly grid so gaps in `index` never shift timestamps.
+    grid = pd.date_range(index.min(), index.max(), freq="1h", tz="UTC")
+    minutes = np.zeros(len(grid) * 60 + 1)
+    t0 = grid[0]
+    s = ((valid["start"] - t0).dt.total_seconds() // 60).to_numpy()
+    e = ((valid["end"] - t0).dt.total_seconds() // 60).to_numpy()
     s, e = np.clip(s, 0, len(minutes) - 1), np.clip(e, 0, len(minutes) - 1)
-    mw = _mw(rows)
+    mw = _mw(valid)
     np.add.at(minutes, s.astype(int), mw)
     np.add.at(minutes, e.astype(int), -mw)
-    return np.cumsum(minutes)[:-1].reshape(len(index), 60).mean(axis=1)
+    hourly = pd.Series(np.cumsum(minutes)[:-1].reshape(len(grid), 60).mean(axis=1), index=grid)
+    return hourly.reindex(index).to_numpy(dtype=float)
 
 
 def approx_profile(latest: pd.DataFrame, index: pd.DatetimeIndex) -> pd.Series:

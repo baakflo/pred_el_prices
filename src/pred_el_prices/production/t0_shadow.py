@@ -31,9 +31,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from pred_el_prices.daily_forecast import RES_TARGETS, own_res_parts, own_res_total
 from pred_el_prices.features.holidays import holiday_share
+from pred_el_prices.features.tso_areas import entsoe_de_series
+from pred_el_prices.log import get_logger
+from pred_el_prices.production.common import DAY, RES_COLS, H
 from pred_el_prices.production.site import _write_partitions
+from pred_el_prices.production.surrogates import own_res_parts, own_res_total
+
+log = get_logger(__name__)
 
 MODEL_ID = "theforecastingcompany/t0-beta"
 # pinned: the weights the P65-P69 backtest ran on (HF main as of 2026-09-24); an upstream
@@ -45,9 +50,6 @@ Q_NAMES = [f"q{round(q * 100):02d}" for q in LEVELS]
 CONTEXT = 8192
 HORIZON = 26
 LOG_DIR = "t0_log"  # monthly partitions, like the nets log
-RES_COLS = list(RES_TARGETS)
-H = pd.Timedelta(hours=1)
-DAY = pd.Timedelta(days=1)
 
 
 def origin_of(day: pd.Timestamp) -> pd.Timestamp:
@@ -87,10 +89,13 @@ def horizon_res(res_d: pd.Series, res_prev: pd.Series | None, hz: pd.DatetimeInd
     return res
 
 
-def build_inputs(delivery, prices, dataset, load_d, res_d, res_prev, context=CONTEXT):
+def build_inputs(
+    delivery, prices, dataset, load_d, res_d, res_prev, context=CONTEXT, gate_load=None
+):
     """Model inputs for `delivery`: (context prices, covariates [2, context + HORIZON],
     kept horizon hours, keep mask). Raises when a horizon covariate is missing (t0 would
-    read a NaN over the horizon as 0)."""
+    read a NaN over the horizon as 0). `gate_load`: optional pre-gate TSO load series
+    from cache filling local day D hours absent from `dataset`."""
     o = origin_of(delivery)
     ctx = pd.date_range(o - context * H, periods=context, freq="1h")
     hz = pd.date_range(o, periods=HORIZON, freq="1h")
@@ -98,7 +103,12 @@ def build_inputs(delivery, prices, dataset, load_d, res_d, res_prev, context=CON
     ctx_prices = prices.reindex(ctx).to_numpy(np.float32)
     load_c = dataset["load_forecast_mw"].reindex(ctx).to_numpy(dtype=float)
     res_c = dataset[RES_COLS].sum(axis=1, min_count=len(RES_COLS)).reindex(ctx).to_numpy()
-    load_h = horizon_load(dataset["load_forecast_mw"], load_d, hz, delivery)
+    load_src = (
+        dataset["load_forecast_mw"].combine_first(gate_load)
+        if gate_load is not None
+        else dataset["load_forecast_mw"]
+    )
+    load_h = horizon_load(load_src, load_d, hz, delivery)
     res_h = horizon_res(res_d, res_prev, hz, delivery)
     if np.isnan(load_h).any() or np.isnan(res_h).any():
         raise RuntimeError(f"horizon covariates incomplete for {delivery:%Y-%m-%d}")
@@ -108,6 +118,19 @@ def build_inputs(delivery, prices, dataset, load_d, res_d, res_prev, context=CON
     return ctx_prices, cov, hz[keep], keep
 
 
+def logged(out_dir: Path, delivery: pd.Timestamp) -> bool:
+    """Whether standing morning (non-evening) rows of zero-shot t0 exist for `delivery`."""
+    parts = sorted((Path(out_dir) / LOG_DIR).glob("*.parquet"))
+    if not parts:
+        return False
+    log = pd.concat([pd.read_parquet(p) for p in parts])
+    log = log[~log.index.duplicated(keep="last")]
+    rows = log[log.index.normalize() == delivery]
+    if len(rows) != 24:
+        return False
+    return not ("evening" in rows.columns and rows["evening"].eq(True).any())
+
+
 def load_model():
     import torch
     from t0 import T0Forecaster
@@ -115,9 +138,13 @@ def load_model():
     return T0Forecaster.from_pretrained(MODEL_ID, revision=MODEL_REVISION).to(torch.device("cpu")).eval()
 
 
-def forecast_day(model, delivery, prices, dataset, load_d, res_d, res_prev) -> pd.DataFrame:
+def forecast_day(
+    model, delivery, prices, dataset, load_d, res_d, res_prev, gate_load=None
+) -> pd.DataFrame:
     """24 UTC hourly rows for `delivery`: t0's 21 quantile levels plus the median."""
-    ctx, cov, hours, keep = build_inputs(delivery, prices, dataset, load_d, res_d, res_prev)
+    ctx, cov, hours, keep = build_inputs(
+        delivery, prices, dataset, load_d, res_d, res_prev, gate_load=gate_load
+    )
     fc = model.predict(
         ctx[None], horizon=HORIZON, quantile_levels=LEVELS, future_covariates=cov[None]
     )
@@ -156,12 +183,28 @@ def t0_step(
             seen = dataset[dataset.index < prev - 2 * H]
             res_prev = own_res_total(own_res_parts(features, seen, cache_dir, prev))
         except Exception as e:  # noqa: BLE001 - a fallback exists for these two hours
-            print(f"t0: own RES of {prev:%Y-%m-%d} unavailable ({e}); D's own RES + 24 h used")
+            log.info(
+                "t0: own RES of %s unavailable (%s); D's own RES + 24 h used",
+                f"{prev:%Y-%m-%d}",
+                e,
+            )
             res_prev = None
         if model is None:
             model = load_model()
+        gate_load = (
+            entsoe_de_series(cache_dir, "load_forecast_mw", start=delivery - 7 * DAY)
+            if not evening
+            else None
+        )
         rows = forecast_day(
-            model, delivery, prices, dataset, load_d, own_res_total(res_parts), res_prev
+            model,
+            delivery,
+            prices,
+            dataset,
+            load_d,
+            own_res_total(res_parts),
+            res_prev,
+            gate_load=gate_load,
         ).astype("float32")
         rows.insert(0, "generated_utc", generated_utc)
         rows.insert(1, "weather_vintage", weather_vintage)
@@ -169,8 +212,8 @@ def t0_step(
         rows.insert(3, "evening", bool(evening))
         rows.index.name = "t"
         _write_partitions(Path(out_dir) / LOG_DIR, rows)
-        print(f"t0 shadow: {delivery:%Y-%m-%d} logged in {time.perf_counter() - t:.0f} s")
+        log.info("t0 shadow: %s logged in %.0f s", f"{delivery:%Y-%m-%d}", time.perf_counter() - t)
         return rows
     except Exception as e:  # noqa: BLE001 - shadow path: nothing here may cost LEAR the day
-        print(f"::warning::t0 shadow step failed ({type(e).__name__}: {e})")
+        log.warning("::warning::t0 shadow step failed (%s: %s)", type(e).__name__, e)
         return None

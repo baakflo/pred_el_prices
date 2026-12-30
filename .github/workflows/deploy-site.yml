@@ -57,7 +57,7 @@ jobs:
       - name: Check site data
         run: |
           jq -e '.delivery_day' site/public/data/latest.json
-          jq -e 'length > 0' site/public/data/history.json
+          jq -e '(.days | length) > 0' site/public/data/history.json
           echo "days: $(ls site/public/data/days/*.json | wc -l)"
 
       - name: Build

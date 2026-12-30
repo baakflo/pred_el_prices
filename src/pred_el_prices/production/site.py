@@ -17,11 +17,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# same levels/columns as models.qnn / experiments.qnn_de, restated so that the site JSON
-# path never imports torch (the refresh slots and LEAR must run without it)
-QUANTILES = np.arange(1, 100) / 100.0
-Q_COLS = [f"q{round(q * 100):02d}" for q in QUANTILES]
-R_COLS = [c.replace("q", "r") for c in Q_COLS]
+from pred_el_prices.log import get_logger
+from pred_el_prices.pipeline.cache import atomic_to_parquet
+from pred_el_prices.production.common import Q_COLS, QUANTILES, R_COLS, pinball_rows  # noqa: F401
+
+logger = get_logger(__name__)
+
 SITE_LEVELS = [1, 5, 10, 25, 50, 75, 90, 95, 99]
 SITE_COLS = [f"q{lv:02d}" for lv in SITE_LEVELS]
 NETS_MODEL_LABEL = "24 networks (12 JSU + 12 quantile), recalibrated"
@@ -52,6 +53,7 @@ T0_SEED_NAME = "t0_pit_seed.parquet"  # t0's PIT history before its log (pep see
 # the fine-tuned t0 (production/t0_all_shadow.py): its log and its PIT seed, the
 # out-of-sample forecasts of its fine-tuning run (pep seed-t0-pit)
 T0FT_LOG_DIR = "t0_nofuel_log"
+T0FT_PUB_LOG_DIR = "t0ft_pub_log"
 T0FT_SEED_NAME = "t0ft_pit_seed.parquet"
 DAYS_DIR = "days"  # per-delivery-day detail files for the site
 # the 15-minute MTU went live in SDAC on 2025-10-01; before it the cache is hourly
@@ -68,14 +70,14 @@ def _write_partitions(log_dir: Path, rows: pd.DataFrame) -> None:
         p = log_dir / f"{month}.parquet"
         if p.exists():
             part = pd.concat([pd.read_parquet(p), part])
-        part.to_parquet(p)
+        atomic_to_parquet(part, p)
 
 
 def write_log(log_dir: Path, log: pd.DataFrame) -> None:
     """Write `log` as the partition set, replacing the partitions of its months."""
     log_dir.mkdir(parents=True, exist_ok=True)
     for month, part in log.groupby(log.index.strftime("%Y-%m")):
-        part.to_parquet(log_dir / f"{month}.parquet")
+        atomic_to_parquet(part, log_dir / f"{month}.parquet")
 
 
 def _migrate(log_dir: Path) -> None:
@@ -84,9 +86,11 @@ def _migrate(log_dir: Path) -> None:
     if not legacy.exists() or (log_dir.exists() and any(log_dir.glob("*.parquet"))):
         return
     _write_partitions(log_dir, pd.read_parquet(legacy))
-    print(
-        f"NOTICE: {legacy} split into monthly partitions under {log_dir}; "
-        "the old file is left in place and no longer written"
+    logger.info(
+        "NOTICE: %s split into monthly partitions under %s; "
+        "the old file is left in place and no longer written",
+        legacy,
+        log_dir,
     )
 
 
@@ -133,8 +137,7 @@ def append_log(path: Path, rows: pd.DataFrame) -> None:
     if _single_file(path):
         if path.exists():
             rows = pd.concat([pd.read_parquet(path), rows])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        rows.to_parquet(path)
+        atomic_to_parquet(rows, path)
         return
     _migrate(path)
     _write_partitions(path, rows)
@@ -151,7 +154,7 @@ def log_rows(
         {"kind": ["h"] * len(hourly) + ["qh"] * len(quarters), "generated_utc": generated_utc},
         index=values.index,
     ).assign(**flags)
-    rows = pd.concat([meta, values], axis=1)
+    rows = pd.concat([meta, values], axis=1).copy()
     rows.index.name = "t"
     return rows
 
@@ -180,9 +183,7 @@ def quarter_prices(cache_dir: Path, shown: bool = False) -> pd.Series:
     return p[(p.index >= QH_START) & p.index.minute.isin([0, 15, 30, 45])]
 
 
-def _pinball_rows(q: np.ndarray, a: np.ndarray) -> np.ndarray:
-    diff = a[:, None] - q
-    return np.maximum(QUANTILES * diff, (QUANTILES - 1) * diff).mean(axis=1)
+_pinball_rows = pinball_rows
 
 
 def _r(x) -> float | None:

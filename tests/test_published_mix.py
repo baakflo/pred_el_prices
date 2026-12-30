@@ -43,11 +43,10 @@ def _setup(tmp_path, evening=False):
         lear["evening"] = lear.index.normalize() == pd.Timestamp(DAYS[2], tz="UTC")
         lear["load_surrogate"] = lear["evening"]
     lear.to_parquet(tmp_path / "forecast_log.parquet")
-    nets = _nets_log(lear, DAYS)
+    nets = _nets_log(lear, DAYS).copy()
     if evening:
         last = nets.index.normalize() == pd.Timestamp(DAYS[2], tz="UTC")
-        for col in ("evening", "load_surrogate", "neighbour_surrogate"):
-            nets[col] = last
+        nets = nets.assign(evening=last, load_surrogate=last, neighbour_surrogate=last)
     site.append_log(tmp_path / site.LOG_DIR, nets)
     return lear
 

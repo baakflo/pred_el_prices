@@ -74,6 +74,7 @@ jobs:
           git commit -m "ENS 12Z fallback $(date -u +%F)"
           for i in 1 2 3; do
             if git push; then exit 0; fi
+            git fetch --deepen=20 || true
             git pull --no-rebase --no-edit
           done
           echo "::error::12Z push failed after 3 merge retries"
@@ -105,6 +106,7 @@ jobs:
           git commit -m "ENTSO-E forecast snapshot $(date -u +%F)"
           for i in 1 2 3; do
             if git push; then exit 0; fi
+            git fetch --deepen=20 || true
             git pull --no-rebase --no-edit
           done
           echo "::error::entsoe-forecasts push failed after 3 merge retries"
@@ -135,6 +137,7 @@ jobs:
           git commit -m "00Z gap healing $(date -u +%F)"
           for i in 1 2 3; do
             if git push; then exit 0; fi
+            git fetch --deepen=20 || true
             git pull --no-rebase --no-edit
           done
           echo "::error::healing push failed after 3 merge retries"

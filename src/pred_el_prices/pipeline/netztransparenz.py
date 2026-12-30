@@ -17,6 +17,8 @@ from pathlib import Path
 import pandas as pd
 import requests
 
+from pred_el_prices.pipeline.cache import atomic_to_parquet
+
 TOKEN_URL = "https://identity.netztransparenz.de/users/connect/token"
 DATA_URL = "https://ds.netztransparenz.de/api/v1/data/vermarktung/Vermarktungs{kind}/{start}/{end}"
 KINDS = ("Solar", "Wind")
@@ -78,6 +80,5 @@ def archive_snapshot(archive_dir: Path, token: str, now: datetime | None = None)
         parts.append(df.add_prefix(f"{kind} / "))
     snapshot = pd.concat(parts, axis=1)
     snapshot["fetched_at"] = pd.Timestamp(now)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    snapshot.to_parquet(dest)
+    atomic_to_parquet(snapshot, dest)
     return dest

@@ -65,12 +65,16 @@ def holiday_share(index: pd.DatetimeIndex, day_offset: int = 0) -> pd.Series:
     """Per-timestamp holiday share of the Berlin-local day, shifted by `day_offset`.
 
     day_offset −1/+1 gives yesterday's/tomorrow's share — holiday eves and
-    bridge days have their own load shape.
+    bridge days have their own load shape. Uses pure calendar-day arithmetic
+    after converting to Europe/Berlin so 23h/25h DST days are never skipped
+    or duplicated.
     """
-    local_days = index.tz_convert("Europe/Berlin") + pd.Timedelta(days=day_offset)
+    local_dates = index.tz_convert("Europe/Berlin").date
+    delta = timedelta(days=day_offset)
     shares: dict[int, dict[date, float]] = {}
     values = []
-    for ts in local_days:
-        table = shares.setdefault(ts.year, year_shares(ts.year))
-        values.append(table.get(ts.date(), 0.0))
+    for d in local_dates:
+        target = d + delta
+        table = shares.setdefault(target.year, year_shares(target.year))
+        values.append(table.get(target, 0.0))
     return pd.Series(values, index=index, name=f"holiday_share_{day_offset:+d}")

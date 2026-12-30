@@ -79,13 +79,14 @@ def _group_stats(
 
 
 def _deaccumulate_ssrd(df: pd.DataFrame) -> pd.DataFrame:
-    """Accumulated J/m^2 -> 3-hour mean W/m^2 at the interval midpoint."""
+    """Accumulated J/m^2 -> interval mean W/m^2 at each interval's actual midpoint."""
     ssrd = df[df["variable"] == "ssrd"]
     keys = ["cell_lat", "cell_lon", "member"]
     wide = ssrd.pivot_table(index=keys, columns="valid_time", values="value").sort_index(axis=1)
-    step_s = 3 * 3600
-    rates = wide.diff(axis=1).iloc[:, 1:] / step_s
-    rates.columns = rates.columns - pd.Timedelta(hours=1.5)
+    dt = wide.columns.to_series().diff().iloc[1:]
+    dt_s = dt.dt.total_seconds().to_numpy()
+    rates = wide.diff(axis=1).iloc[:, 1:].div(dt_s, axis=1)
+    rates.columns = wide.columns[1:] - dt.to_numpy() / 2
     long = rates.clip(lower=0.0).stack().rename("value").reset_index()
     return long.rename(columns={"level_3": "valid_time"})
 
@@ -144,6 +145,7 @@ def run_features(archive_path: Path) -> pd.DataFrame:
             _group_stats(ssrd, ssrd_groups(ssrd), frozenset({"nat"})).add_prefix("ssrd_"),
         ],
         axis=1,
+        sort=True,
     ).sort_index()
 
     hours = pd.date_range(delivery, periods=24, freq="1h", tz="UTC")

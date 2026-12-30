@@ -22,6 +22,7 @@ from pathlib import Path
 import pandas as pd
 from entsoe import EntsoePandasClient
 
+from pred_el_prices.pipeline.cache import atomic_to_parquet
 from pred_el_prices.pipeline.entsoe import fetch
 
 SNAPSHOT_DATASETS = ("load_forecast", "wind_solar_forecast")
@@ -73,6 +74,5 @@ def archive_snapshot(
         parts.append(df.add_prefix(f"{dataset} / "))
     snapshot = pd.concat(parts, axis=1)
     snapshot["fetched_at"] = pd.Timestamp(now)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    snapshot.to_parquet(dest)
+    atomic_to_parquet(snapshot, dest)
     return dest

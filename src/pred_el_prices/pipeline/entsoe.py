@@ -52,6 +52,14 @@ def default_fetch_end(now: pd.Timestamp | None = None) -> pd.Timestamp:
     return now.normalize() + pd.Timedelta(days=1)
 
 
+def describe_error(exc: BaseException) -> str:
+    """Short, secret-free description for logs (never prints request URLs with API tokens)."""
+    response = getattr(exc, "response", None)
+    if response is not None:
+        return f"HTTP {response.status_code}"
+    return type(exc).__name__
+
+
 def _is_retryable(exc: BaseException) -> bool:
     if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
         return True

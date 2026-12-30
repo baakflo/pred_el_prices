@@ -193,10 +193,9 @@ def test_a_failing_shadow_costs_the_live_rows_nothing(tmp_path, monkeypatch, cap
 
 
 def test_an_evening_run_is_not_a_standing_morning_forecast(tmp_path, monkeypatch):
-    pytest.importorskip("torch")  # production.nets loads the network code
-    from pred_el_prices.production import nets
+    from pred_el_prices.production import surrogates
 
-    monkeypatch.setattr(nets, "neighbour_load_surrogate", lambda f, c, d: _day(d, 77.0))
+    monkeypatch.setattr(surrogates, "neighbour_load_surrogate", lambda f, c, d: _day(d, 77.0))
     _step(tmp_path, monkeypatch, (FakeT0(), "x"), evening=True)
     assert not T.logged(tmp_path, pd.Timestamp("2026-07-15", tz="UTC"))
     assert not T.logged(tmp_path / "nothing", pd.Timestamp("2026-07-15", tz="UTC"))
@@ -233,14 +232,13 @@ def test_step_refuses_a_non_finite_forecast(tmp_path, monkeypatch, capsys):
 
 
 def _shape_stub(monkeypatch, shape):
-    """nets.quarter_shape replaced by `shape(*args)`; QHInputs not read from the cache.
+    """surrogates.quarter_shape replaced by `shape(*args)`; QHInputs not read from cache.
     Returns the list of the calls' arguments."""
-    pytest.importorskip("torch")  # production.nets loads the network code
-    from pred_el_prices.production import nets
+    from pred_el_prices.production import surrogates
 
     seen = []
-    monkeypatch.setattr(nets.QHInputs, "from_cache", classmethod(lambda cls, c: "QH"))
-    monkeypatch.setattr(nets, "quarter_shape", lambda *a: seen.append(a) or shape(*a))
+    monkeypatch.setattr(surrogates.QHInputs, "from_cache", classmethod(lambda cls, c: "QH"))
+    monkeypatch.setattr(surrogates, "quarter_shape", lambda *a: seen.append(a) or shape(*a))
     return seen
 
 
@@ -251,9 +249,9 @@ def test_step_logs_the_15_min_shape_of_its_own_median(tmp_path, monkeypatch, eve
     dev = np.tile([-3.0, -1.0, 1.0, 3.0], 24) * np.repeat(np.arange(1.0, 25.0), 4)
     seen = _shape_stub(monkeypatch, lambda *a: pd.Series(dev, index=quarters))
     if evening:
-        from pred_el_prices.production import nets
+        from pred_el_prices.production import surrogates
 
-        monkeypatch.setattr(nets, "neighbour_load_surrogate", lambda f, c, d: _day(d, 77.0))
+        monkeypatch.setattr(surrogates, "neighbour_load_surrogate", lambda f, c, d: _day(d, 77.0))
     # the model's past raw medians: seed and log (the log wins), the day's own after them
     past = pd.date_range(delivery - pd.Timedelta(days=3), periods=72, freq="1h")
     seed = pd.DataFrame(1.0, index=past, columns=Q_NAMES)
@@ -342,14 +340,14 @@ def test_evening_load_rows_come_from_the_substitutes():
 
 
 def test_evening_step_flags_its_substitutes(tmp_path, monkeypatch):
-    pytest.importorskip("torch")  # production.nets loads the network code
-    from pred_el_prices.production import nets
+    from pred_el_prices.production import surrogates
 
     seen = []
     monkeypatch.setattr(
-        nets, "neighbour_load_surrogate",
+        surrogates,
+        "neighbour_load_surrogate",
         lambda f, c, d: seen.append(d) or _day(d, 77.0),
-    )  # fmt: skip
+    )
     rows = _step(tmp_path, monkeypatch, (FakeT0(), "t0_all_seed2"), evening=True)
     assert rows is not None and len(seen) == 1
     assert rows["evening"].all() and rows["neighbour_surrogate"].all()

@@ -80,10 +80,17 @@ def recalibrate_day(
     """
     last = delivery - pd.Timedelta(days=2)
     h = history.dropna()
+    if len(h) == 0:
+        return raw, 0
+    if h.shape[1] != len(LEVELS):
+        raise ValueError(f"history must have {len(LEVELS)} quantile columns, got {h.shape[1]}")
     days = h.index.normalize()
     a = actual.reindex(h.index)
     sel = (days <= last) & (days > last - pd.Timedelta(days=window_days)) & a.notna().to_numpy()
-    n_days = int(days[sel].nunique())
+    day_counts = days[sel].value_counts()
+    full_days = day_counts[day_counts == 24].index
+    sel &= days.isin(full_days)
+    n_days = len(full_days)
     if n_days < min_days:
         return raw, 0
     u = pit(h[sel].to_numpy(dtype=float), a[sel].to_numpy())

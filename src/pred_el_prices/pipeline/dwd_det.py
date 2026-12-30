@@ -42,6 +42,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from pred_el_prices.pipeline.cache import atomic_to_parquet
 from pred_el_prices.pipeline.dwd import (
     BASE_URL,
     LAT_MAX,
@@ -191,8 +192,7 @@ def archive_run(model: str, run_date: date, run_hour: int, archive_dir: Path) ->
     result["run_time"] = run_time
     for col in ("value", "level", "height_m"):
         result[col] = result[col].astype("float32")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    result.to_parquet(out, index=False)
+    atomic_to_parquet(result, out, index=False)
     print(f"archived {len(result)} rows -> {out}")
     return out
 

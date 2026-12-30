@@ -41,6 +41,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from pred_el_prices.log import get_logger
 from pred_el_prices.models.recalibrate import (
     LEVELS,
     MIN_PIT_DAYS,
@@ -48,9 +49,9 @@ from pred_el_prices.models.recalibrate import (
     pit,
     quantile_at,
 )
+from pred_el_prices.production.common import DAY, PRICE_BOUNDS, Q_COLS, RES_COLS, pinball_rows
 from pred_el_prices.production.mix import (
     CARRY,
-    PRICE_BOUNDS,
     WITH_T0,
     T0Calibration,
     _evening,
@@ -60,13 +61,14 @@ from pred_el_prices.production.mix import (
 )
 from pred_el_prices.production.site import (
     LOG_DIR,
-    Q_COLS,
     _write_partitions,
     log_exists,
     read_log,
     read_partitions,
 )
 from pred_el_prices.production.t0_shadow import Q_NAMES as T0_COLS
+
+logger = get_logger(__name__)
 
 VARIANTS = ("m1", "m3")
 LOG_DIRS = {"m1": "mix_m1_log", "m3": "mix_m3_log"}
@@ -91,9 +93,7 @@ M3_FEATURES = [
     "resid_load", "res_share", "price_dm1", "spread", "abs_spread", "width_nets",
     "width_t0",
 ]  # fmt: skip
-RES_COLS = ["wind_onshore_forecast_mw", "wind_offshore_forecast_mw", "solar_forecast_mw"]
 I10, I50, I90 = 9, 49, 89
-DAY = pd.Timedelta(days=1)
 
 
 def hours_of(day: pd.Timestamp) -> pd.DatetimeIndex:
@@ -109,8 +109,7 @@ def weighted(qn: np.ndarray, qt: np.ndarray, w) -> np.ndarray:
 
 
 def _pinball(q: np.ndarray, y: np.ndarray) -> np.ndarray:
-    e = y[..., None] - q
-    return np.maximum(LEVELS * e, (LEVELS - 1) * e).mean(axis=-1)
+    return pinball_rows(q, y, LEVELS)
 
 
 def m1_losses(qn: np.ndarray, qt: np.ndarray, y: np.ndarray) -> np.ndarray:

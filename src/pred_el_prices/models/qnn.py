@@ -274,7 +274,7 @@ def save_bundle(path, nets: list[FittedNet], meta: dict) -> None:
 
 def load_bundle(path) -> tuple[list[FittedNet], dict]:
     """Inverse of save_bundle. weights_only: a downloaded file cannot run code on load."""
-    d = torch.load(path, weights_only=True)
+    d = torch.load(path, map_location="cpu", weights_only=True)
     return [FittedNet.from_dict(n) for n in d["nets"]], d["meta"]
 
 
@@ -285,6 +285,8 @@ def _new_model(n_in: int, config: QNNConfig) -> nn.Module:
 
 
 def _scaled_x(x: np.ndarray, scaler_x: InvariantScaler, n_unscaled: int) -> np.ndarray:
+    if n_unscaled <= 0:
+        return scaler_x.transform(x)
     return np.hstack([scaler_x.transform(x[:, :-n_unscaled]), x[:, -n_unscaled:]])
 
 
@@ -345,7 +347,8 @@ def fit(
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
 
-    scaler_x = InvariantScaler().fit(x_train[:, :-n_unscaled])
+    x_to_scale = x_train[:, :-n_unscaled] if n_unscaled > 0 else x_train
+    scaler_x = InvariantScaler().fit(x_to_scale)
     scaler_y = InvariantScaler().fit(y_train)
 
     xs = torch.tensor(_scaled_x(x_train, scaler_x, n_unscaled), dtype=torch.float32)
@@ -399,4 +402,6 @@ def fit(
             if stale >= config.patience:
                 break
 
+    if best_state is None:
+        raise RuntimeError("training diverged: validation loss was never finite")
     return FittedNet(config, xs.shape[1], n_unscaled, best_state, scaler_x, scaler_y)

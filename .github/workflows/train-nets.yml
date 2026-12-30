@@ -78,7 +78,6 @@ jobs:
             --datasets day_ahead_prices load_forecast wind_solar_forecast
           uv run --extra nn pep fetch-entsoe --cache-dir archive_repo/site-state/cache \
             --datasets load_forecast --zones FR NL BE AT PL CZ CH DK_1 DK_2
-          uv run --extra nn pep fetch-fuels --cache-dir archive_repo/site-state/cache
 
       # German control areas: the DE_LU step-in when one TSO never submits
       # (features/tso_areas.py). Own step: a failure must not skip the fuels above.
@@ -93,11 +92,12 @@ jobs:
           --zones DE_50HZ DE_AMPRION DE_TENNET DE_TRANSNET
 
       - name: Train
-        run: >
-          uv run --extra nn pep train-nets
-          --cache-dir archive_repo/site-state/cache
-          --out models/nets.pt
-          ${{ env.MONDAY != '' && format('--monday {0}', env.MONDAY) || '' }}
+        run: |
+          args=(--cache-dir archive_repo/site-state/cache --out models/nets.pt)
+          if [ -n "$MONDAY" ]; then
+            args+=(--monday "$MONDAY")
+          fi
+          uv run --extra nn pep train-nets "${args[@]}"
 
       # One release (tag models-latest) holds one asset, nets.pt, replaced
       # weekly; the bundle never enters git.

@@ -464,6 +464,7 @@ def main() -> None:
         from entsoe import EntsoePandasClient
 
         from pred_el_prices.config import entsoe_api_key
+        from pred_el_prices.pipeline.entsoe import describe_error
         from pred_el_prices.pipeline.entsoe_snapshot import archive_snapshot
 
         client = EntsoePandasClient(api_key=entsoe_api_key())
@@ -473,7 +474,10 @@ def main() -> None:
         try:
             written = archive_snapshot(args.archive_dir, client)
         except requests.RequestException as e:
-            print(f"::warning::entsoe-forecasts snapshot skipped ({e}); later slots retry")
+            print(
+                f"::warning::entsoe-forecasts snapshot skipped ({describe_error(e)}); "
+                "later slots retry"
+            )
         else:
             print(f"entsoe-forecasts: {written if written else 'nothing written'}")
     elif args.command == "archive-netztransparenz":
@@ -522,7 +526,7 @@ def main() -> None:
         end = pd.Timestamp(args.end, tz="UTC") if args.end else pd.Timestamp.now(tz="UTC")
         revisions_since = pd.Timestamp(args.revisions_since, tz="UTC")
         client = EntsoePandasClient(api_key=entsoe_api_key())
-        fetch_installed_capacity(client, args.zones, range(2018, 2027), args.cache_dir)
+        fetch_installed_capacity(client, args.zones, range(2018, end.year + 1), args.cache_dir)
         backfill(client, args.zones, start, end, args.cache_dir, revisions_since=revisions_since)
     elif args.command == "fetch-capacity":
         from pred_el_prices.pipeline.capacity import update_cache
@@ -558,37 +562,18 @@ def main() -> None:
         print(f"report written: {page}")
     elif args.command == "forecast":
         from pred_el_prices.daily_forecast import run_daily
-        from pred_el_prices.production.site import SITE_MODELS
+        from pred_el_prices.production.site_builder import SiteConfig
 
-        wanted = {m.strip() for m in args.site_models.split(",") if m.strip()}
-        if "nets" not in wanted or not wanted <= set(SITE_MODELS):
-            parser.error(f"--site-models: nets plus any of t0, mix, not {args.site_models!r}")
-        site_models = tuple(m for m in SITE_MODELS if m in wanted)  # block order: nets, t0, mix
-        in_nets_block = args.primary == "mix" and site_models == ("nets",)
-        if args.primary not in site_models and not in_nets_block:
-            parser.error(f"--primary {args.primary} needs it among --site-models")
-        if args.primary != "nets":
-            try:
-                date.fromisoformat(args.mix_from or "")
-            except ValueError:
-                parser.error(
-                    f"--primary {args.primary} needs --mix-from YYYY-MM-DD "
-                    "(the cut-over delivery day)"
-                )
-        if args.t0ft_from is not None:
-            if site_models != ("nets",):
-                parser.error("--t0ft-from needs --site-models nets")
-            try:
-                date.fromisoformat(args.t0ft_from)
-            except ValueError:
-                parser.error(f"--t0ft-from: YYYY-MM-DD, not {args.t0ft_from!r}")
-        if args.t0_blend_from is not None:
-            if args.t0ft_from is None:
-                parser.error("--t0-blend-from needs --t0ft-from")
-            try:
-                date.fromisoformat(args.t0_blend_from)
-            except ValueError:
-                parser.error(f"--t0-blend-from: YYYY-MM-DD, not {args.t0_blend_from!r}")
+        try:
+            cfg = SiteConfig.from_cli(
+                args.site_models,
+                args.primary,
+                args.mix_from,
+                args.t0ft_from,
+                args.t0_blend_from,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
 
         run_daily(
             cache_dir=args.cache_dir,
@@ -604,12 +589,8 @@ def main() -> None:
             nets_bundle=args.nets_bundle,
             t0_shadow=args.t0_shadow,
             t0_all_checkpoint=args.t0_all_checkpoint,
-            site_models=site_models,
-            primary=args.primary,
-            mix_from=args.mix_from,
-            t0ft_from=args.t0ft_from,
-            t0_blend_from=args.t0_blend_from,
             early_log=args.early_log,
+            **cfg.as_kwargs(),
         )
     elif args.command == "train-nets":
         import time
@@ -658,7 +639,7 @@ def main() -> None:
             f"t0 PIT seed {args.out}: {len(seed)} hours, {seed.index.min()} .. {seed.index.max()}"
         )
     elif args.command == "export-t0-checkpoint":
-        from pred_el_prices.production.t0_all_shadow import export_checkpoint, sha256_of
+        from pred_el_prices.production.t0_ft import export_checkpoint, sha256_of
 
         info = export_checkpoint(args.src, args.out, args.name)
         print(f"{args.out}: {info}")
@@ -742,8 +723,11 @@ def main() -> None:
             out_path = args.run_dir / f"scorecard_{start_label}_{end_label}.json"
         else:
             out_path = args.run_dir / "scorecard.json"
-        out_path.write_text(json.dumps(result, indent=2))
-        print(json.dumps(result, indent=2))
+        from pred_el_prices.pipeline.cache import atomic_write_text
+
+        payload = json.dumps(result, indent=2, allow_nan=False)
+        atomic_write_text(out_path, payload)
+        print(payload)
     elif args.command == "run":
         import json
 

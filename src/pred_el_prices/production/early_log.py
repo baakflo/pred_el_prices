@@ -32,11 +32,14 @@ import numpy as np
 import pandas as pd
 from dateutil.easter import easter
 
+from pred_el_prices.log import get_logger
 from pred_el_prices.pipeline import cache
+from pred_el_prices.production.common import DAY, pinball_rows
 from pred_el_prices.production.mix import T0_COLS, blend_t0, read_t0, t0_history
 from pred_el_prices.production.site import T0FT_LOG_DIR, T0FT_SEED_NAME, _write_partitions
 from pred_el_prices.production.t0_shadow import LEVELS
 
+log = get_logger(__name__)
 LOG_DIR = "early_log"
 DATASET = "entsoe/day_ahead_prices_seq2"
 SEQUENCE = 2
@@ -44,7 +47,6 @@ HISTORY_FROM = pd.Timestamp("2025-10-01", tz="UTC")  # the fine-tuned t0's first
 MIN_FIT_DAYS = 20
 WIDTHS = np.round(np.arange(0.4, 1.31, 0.1), 1)
 MEDIAN = T0_COLS.index("q50")
-DAY = pd.Timedelta(days=1)
 
 
 def is_auction_day(day: pd.Timestamp) -> bool:
@@ -99,18 +101,36 @@ def early_hourly(cache_dir: Path) -> pd.Series:
     return g.mean()[g.count() == 4]
 
 
+def _same_edition_zs(out_dir: Path) -> pd.DataFrame:
+    """Zero-shot t0 history excluding live days whose edition differs from fine-tuned t0."""
+    zs_hist = t0_history(out_dir)
+    ft_log = read_t0(out_dir, T0FT_LOG_DIR)
+    zs_log = read_t0(out_dir)
+    if ft_log is None or zs_log is None or zs_hist.empty:
+        return zs_hist
+    drop_days = set()
+    ft_days = dict(iter(ft_log.groupby(ft_log.index.normalize())))
+    zs_days = dict(iter(zs_log.groupby(zs_log.index.normalize())))
+    for day in set(ft_days) & set(zs_days):
+        ft_ev = "evening" in ft_days[day] and bool(ft_days[day]["evening"].eq(True).any())
+        zs_ev = "evening" in zs_days[day] and bool(zs_days[day]["evening"].eq(True).any())
+        if ft_ev != zs_ev:
+            drop_days.add(day)
+    if not drop_days:
+        return zs_hist
+    return zs_hist[~zs_hist.index.normalize().isin(drop_days)]
+
+
 def base_history(out_dir: Path) -> pd.DataFrame:
-    """The forecasts to correct (T0_COLS): the blend where both t0 have rows, else the
-    fine-tuned t0 alone."""
+    """The forecasts to correct (T0_COLS): the blend where both t0 have matching-edition
+    rows, else the fine-tuned t0 alone."""
     ft = t0_history(out_dir, T0FT_SEED_NAME, T0FT_LOG_DIR)
-    both = blend_t0(ft, t0_history(out_dir))
+    both = blend_t0(ft, _same_edition_zs(out_dir))
     return pd.concat([ft.loc[ft.index.difference(both.index), T0_COLS], both]).sort_index()
 
 
 def _pinball(q: np.ndarray, y: np.ndarray) -> float:
-    tau = np.asarray(LEVELS)
-    e = y[:, None] - q
-    return float(np.maximum(tau * e, (tau - 1) * e).mean())
+    return float(pinball_rows(q, y, np.asarray(LEVELS)).mean())
 
 
 def correct_day(
@@ -179,32 +199,48 @@ def early_step(
         ft = read_t0(out_dir, T0FT_LOG_DIR)
         rows = ft[ft.index.normalize() == delivery] if ft is not None else None
         if rows is None or len(rows) != 24:
-            print(f"early log: no forecast of {delivery:%Y-%m-%d} to correct")
+            log.info("early log: no forecast of %s to correct", f"{delivery:%Y-%m-%d}")
             return False
         stamp = str(rows["generated_utc"].iloc[0])
-        log = read_t0(private_dir, LOG_DIR)
-        if log is not None:
-            done = log[log.index.normalize() == delivery]
+        log_df = read_t0(private_dir, LOG_DIR)
+        if log_df is not None:
+            done = log_df[log_df.index.normalize() == delivery]
             if len(done) == 24 and (done["base_generated_utc"] == stamp).all():
-                print(f"early log: {delivery:%Y-%m-%d} stands")
+                log.info("early log: %s stands", f"{delivery:%Y-%m-%d}")
                 return True
         if client is not None:
             fetch_early(client, cache_dir, delivery)
         zs = read_t0(out_dir)
+        zs_day = zs[zs.index.normalize() == delivery] if zs is not None else None
+        ft_ev = bool(rows["evening"].eq(True).any())
+        zs_ev = (
+            zs_day is not None
+            and "evening" in zs_day
+            and bool(zs_day["evening"].eq(True).any())
+        )
+        blended = (
+            zs_day is not None
+            and len(zs_day) == 24
+            and bool(rows.index.isin(zs_day.index).all())
+            and ft_ev == zs_ev
+        )
         out, info = correct_day(base_history(out_dir), prices, early_hourly(cache_dir), delivery)
         out = out.astype("float32").assign(
             generated_utc=generated_utc,
             base_generated_utc=stamp,
-            blend=zs is not None and bool(rows.index.isin(zs.index).all()),
-            evening=bool(rows["evening"].eq(True).any()),
+            blend=blended,
+            evening=ft_ev,
             **info,
         )
         out.index.name = "t"
         _write_partitions(Path(private_dir) / LOG_DIR, out)
-        print(
-            f"early log: {delivery:%Y-%m-%d} logged ({info['fit_days']} fit days, width {info['width']})"
+        log.info(
+            "early log: %s logged (%d fit days, width %s)",
+            f"{delivery:%Y-%m-%d}",
+            info["fit_days"],
+            info["width"],
         )
         return True
     except Exception as e:  # noqa: BLE001 - a private log may not cost the refresh anything
-        print(f"::warning::early log failed ({type(e).__name__}: {e})")
+        log.warning("::warning::early log failed (%s: %s)", type(e).__name__, e)
         return False

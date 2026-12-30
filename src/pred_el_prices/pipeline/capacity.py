@@ -56,17 +56,23 @@ def update_cache(cache_dir: Path) -> pd.DataFrame:
     return df
 
 
-def hourly_capacity(cache_dir: Path, index: pd.DatetimeIndex) -> pd.DataFrame:
+def hourly_capacity(
+    cache_dir: Path, index: pd.DatetimeIndex, as_of: pd.Timestamp | None = None
+) -> pd.DataFrame:
     """Capacity interpolated to an hourly index (linear between month points).
 
     The tail beyond the last month point is extended flat — in production the
-    current month's value is the best available estimate.
+    current month's value is the best available estimate. When `as_of` is given,
+    months after `as_of` are excluded so backtests/replays cannot interpolate
+    toward future capacity announcements.
     """
     from pred_el_prices.pipeline import cache
 
     monthly = cache.load(cache_dir, DATASET)
+    if as_of is not None and not monthly.empty:
+        monthly = monthly[monthly.index <= as_of.tz_convert("UTC")]
     if monthly.empty:
         raise RuntimeError(f"no cached capacity; run `pep fetch-capacity` (cache: {cache_dir})")
     combined = monthly.reindex(monthly.index.union(index))
-    combined = combined.interpolate(method="time").ffill()
+    combined = combined.interpolate(method="time").ffill().bfill()
     return combined.reindex(index)

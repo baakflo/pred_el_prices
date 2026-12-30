@@ -19,6 +19,8 @@ import pandas as pd
 import requests
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from pred_el_prices.pipeline.cache import atomic_to_parquet
+
 # DWD's "v1" open-data layout (the only one served since 2026-12-04, when the
 # old /weather/nwp/<model>/grib/<HH>/<var>/*.grib2.bz2 tree was removed):
 #   <BASE>/<model>/p/<VAR>/r/<run>/[e/<member>/]s/PT<hhh>H<mm>M.grib2
@@ -182,7 +184,6 @@ def archive_run(run_date: date, archive_dir: Path) -> Path:
 
     result = pd.concat(frames, ignore_index=True)
     result["run_time"] = run_time
-    out.parent.mkdir(parents=True, exist_ok=True)
-    result.to_parquet(out, index=False)
+    atomic_to_parquet(result, out, index=False)
     print(f"archived {len(result)} rows -> {out}")
     return out

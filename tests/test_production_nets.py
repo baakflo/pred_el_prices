@@ -198,9 +198,8 @@ class TestGateInputs:
         d = pd.Timestamp("2026-10-25", tz="UTC")
         root = _cache(tmp_path, ds[ds.index < d + pd.Timedelta(hours=23)])
         hole = pd.date_range("2026-10-24 22:00", periods=4, freq="15min", tz="UTC")
-        de = cache.load(root, "entsoe/load_forecast")
-        de.loc[hole, "Forecasted Load"] = np.nan
-        cache.upsert(root, "entsoe/load_forecast", de)
+        de = cache.load(root, "entsoe/load_forecast").drop(hole)
+        cache.atomic_to_parquet(de, root / "entsoe/load_forecast/2026.parquet")
         with pytest.raises(RuntimeError, match="DE load"):
             nets.gate_inputs(root, d)
         lear_load = ds["load_forecast_mw"].reindex(pd.date_range(d, periods=24, freq="1h"))

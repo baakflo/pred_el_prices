@@ -99,8 +99,13 @@ jobs:
           "https://x-access-token:${{ secrets.ARCHIVE_REPO_TOKEN }}@github.com/baakflo/pred_el_prices_weather_archive.git"
           archive_repo
 
-      - name: Install
+      - name: Install (forecast slots)
+        if: env.SLOT != '1115' && env.SLOT != '1215' && env.SLOT != '1515'
         run: uv sync --extra nn --extra t0
+
+      - name: Install (refresh slots)
+        if: env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515'
+        run: uv sync
 
       # The private log of the refresh slots (production/early_log.py) lives in the PRIVATE
       # benchmarks repo: archive_repo is public. Without the clone the log is skipped.
@@ -159,24 +164,33 @@ jobs:
         env:
           ENTSOE_API_KEY: ${{ secrets.ENTSOE_API_KEY }}
           PEP_ENS_RETRY_BUDGET_S: ${{ env.SLOT == '0950' && '120' || '900' }}
-        run: >
-          uv run --extra nn --extra t0 pep forecast
-          --cache-dir archive_repo/site-state/cache
-          --features archive_repo/site-state/ens_features.parquet
-          --archive-dir archive_repo
-          --out archive_repo/site-state/site
-          --site-models "$SITE_MODELS"
-          --primary "$PRIMARY"
-          $( [ -n "$MIX_FROM" ] && echo --mix-from "$MIX_FROM" )
-          --t0ft-from "$T0FT_FROM"
-          --t0-blend-from "$T0_BLEND_FROM"
-          $( [ -f models/t0_nofuel.pt ] && echo --t0-all-checkpoint models/t0_nofuel.pt )
-          ${{ env.SLOT != '0915' && '--allow-ens-fallback' || '' }}
-          ${{ env.SLOT != '0915' && '--allow-load-surrogate' || '' }}
-          ${{ (env.SLOT == '1115' || env.SLOT == '1215' || env.SLOT == '1515') && '--refresh-only' || '' }}
-          $( [ -d benchmarks_repo ] && echo --early-log benchmarks_repo/early_auction )
-          ${{ env.SLOT == '2135' && '--evening' || '' }}
-          ${{ (env.SLOT == '0915' || env.SLOT == '0950' || env.SLOT == '2135' || env.SLOT == '') && '--t0-shadow' || '' }}
+        run: |
+          uv_extras=()
+          if [ "$SLOT" != "1115" ] && [ "$SLOT" != "1215" ] && [ "$SLOT" != "1515" ]; then
+            uv_extras=(--extra nn --extra t0)
+          fi
+          args=(
+            --cache-dir archive_repo/site-state/cache
+            --features archive_repo/site-state/ens_features.parquet
+            --archive-dir archive_repo
+            --out archive_repo/site-state/site
+            --site-models "$SITE_MODELS"
+            --primary "$PRIMARY"
+            --t0ft-from "$T0FT_FROM"
+            --t0-blend-from "$T0_BLEND_FROM"
+          )
+          [ -n "$MIX_FROM" ] && args+=(--mix-from "$MIX_FROM")
+          [ -f models/t0_nofuel.pt ] && args+=(--t0-all-checkpoint models/t0_nofuel.pt)
+          [ "$SLOT" != "0915" ] && args+=(--allow-ens-fallback --allow-load-surrogate)
+          if [ "$SLOT" = "1115" ] || [ "$SLOT" = "1215" ] || [ "$SLOT" = "1515" ]; then
+            args+=(--refresh-only)
+          fi
+          [ -d benchmarks_repo ] && args+=(--early-log benchmarks_repo/early_auction)
+          [ "$SLOT" = "2135" ] && args+=(--evening)
+          if [ "$SLOT" = "0915" ] || [ "$SLOT" = "0950" ] || [ "$SLOT" = "2135" ] || [ -z "$SLOT" ]; then
+            args+=(--t0-shadow)
+          fi
+          uv run "${uv_extras[@]}" pep forecast "${args[@]}"
 
       # Other workflows (and manual pre-seeds) push to the same repo; a
       # non-fast-forward rejection must merge-and-retry, not drop the state.
@@ -194,6 +208,7 @@ jobs:
           git commit -m "Site state $(date -u +%FT%H:%MZ)"
           for i in 1 2 3; do
             if git push; then exit 0; fi
+            git fetch --deepen=20 || true
             git pull --no-rebase --no-edit
           done
           echo "::error::state push failed after 3 merge retries"
@@ -216,6 +231,7 @@ jobs:
           git commit -m "Early auction log $(date -u +%F)"
           for i in 1 2 3; do
             if git push; then exit 0; fi
+            git fetch --deepen=20 || true
             git pull --no-rebase --no-edit
           done
           echo "::warning::private log push failed after 3 merge retries"

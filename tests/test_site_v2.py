@@ -201,11 +201,11 @@ def test_evening_substitutes_are_flagged_in_the_nets_blocks(tmp_path):
 
     lear = _lear_log()
     lear.to_parquet(tmp_path / "forecast_log.parquet")
-    rows = _nets_log(lear, ["2026-08-01", "2026-08-02", "2026-08-03"])
+    rows = _nets_log(lear, ["2026-08-01", "2026-08-02", "2026-08-03"]).copy()
     evening = rows.index.normalize() == pd.Timestamp("2026-08-03", tz="UTC")
-    rows["evening"] = evening
-    rows["load_surrogate"] = evening
-    rows["neighbour_surrogate"] = evening
+    rows = rows.assign(
+        evening=evening, load_surrogate=evening, neighbour_surrogate=evening
+    )
     site.append_log(tmp_path / site.LOG_DIR, rows)
     prices, prices_qh = _prices(lear)
     write_site_json(tmp_path, tmp_path / "forecast_log.parquet", prices, prices_qh)
@@ -444,9 +444,8 @@ def test_primary_t0(tmp_path):
 def test_a_mix_across_editions_is_flagged(tmp_path):
     """2026-10-25: the morning nets failed; the evening nets stood next to the morning t0."""
     lear = _logs(tmp_path, mix_days=())
-    rows = _nets_log(lear, ["2026-08-03"])
-    rows["evening"] = True
-    rows["generated_utc"] = "2026-07-31T21:51:00+00:00"
+    rows = _nets_log(lear, ["2026-08-03"]).copy()
+    rows = rows.assign(evening=True, generated_utc="2026-07-31T21:51:00+00:00")
     site.append_log(tmp_path / site.LOG_DIR, rows)
     site._write_partitions(tmp_path / "t0_log", _t0_rows(lear, "2026-08-03", evening=False))
     out = _site(tmp_path, lear, site_models=THREE, primary="mix", mix_from="2026-08-01")

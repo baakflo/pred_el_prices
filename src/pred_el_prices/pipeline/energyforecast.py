@@ -25,10 +25,12 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
+import pandas as pd
 import requests
 from tenacity import retry, stop_after_attempt, wait_exponential
+
+from pred_el_prices.pipeline.cache import atomic_write_text
 
 BASE_URL = "https://www.energyforecast.de/api/v1/predictions/prices_for_ha"
 MARKET_ZONE = "DE-LU"
@@ -65,10 +67,12 @@ def archive_snapshot(
     dest = archive_dir / f"energyforecast/{now:%Y}/energyforecast_{now:%Y%m%d}{suffix}.json"
     if dest.exists():
         return None
-    gate = now.astimezone(ZoneInfo("Europe/Berlin")).replace(
-        hour=12, minute=0, second=0, microsecond=0
+    gate = (
+        pd.Timestamp(now)
+        .tz_convert("Europe/Berlin")
+        .replace(hour=12, minute=0, second=0, microsecond=0)
     )
-    if now >= gate:
+    if pd.Timestamp(now) >= gate:
         print(f"WARN snapshot refused: {now:%H:%M} UTC is at/past the auction gate")
         return None
     payload = {
@@ -77,6 +81,5 @@ def archive_snapshot(
         "market_zone": MARKET_ZONE,
         "responses": {resolution: _fetch(token, resolution) for resolution in RESOLUTIONS},
     }
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps(payload), encoding="utf-8")
+    atomic_write_text(dest, json.dumps(payload), encoding="utf-8")
     return dest

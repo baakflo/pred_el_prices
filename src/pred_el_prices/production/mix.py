@@ -49,18 +49,19 @@ import numpy as np
 import pandas as pd
 
 from pred_el_prices.features.holidays import FEDERAL, year_shares
+from pred_el_prices.log import get_logger
 from pred_el_prices.models.recalibrate import PIT_WINDOW_DAYS, recalibrate_day
+from pred_el_prices.production.common import PRICE_BOUNDS, Q_COLS, QUANTILES, flag_of
 from pred_el_prices.production.site import (
     LOG_DIR,
     MIX_LOG_DIR,
     MIX_WITH_T0,
     MIX_WITH_T0_ALL,
-    Q_COLS,
-    QUANTILES,
     T0_BLEND_LABEL,
     T0_SEED_NAME,
     T0FT_LABEL,
     T0FT_LOG_DIR,
+    T0FT_PUB_LOG_DIR,
     T0FT_SEED_NAME,
     _write_partitions,
     by_day,
@@ -72,7 +73,7 @@ from pred_el_prices.production.t0_shadow import LEVELS as T0_LEVELS
 from pred_el_prices.production.t0_shadow import LOG_DIR as T0_LOG_DIR
 from pred_el_prices.production.t0_shadow import Q_NAMES as T0_COLS
 
-PRICE_BOUNDS = (-500.0, 4000.0)  # SDAC limits, as experiments.qnn_de (restated: no torch)
+logger = get_logger(__name__)
 # the fine-tuned t0's logged 15-minute shape: quarter k of the hour minus the hour (median)
 QH_DEV = [f"qh_dev_{k}" for k in range(4)]
 WITH_T0, WITH_T0_ALL, NETS_ONLY = MIX_WITH_T0, MIX_WITH_T0_ALL, "nets"
@@ -254,7 +255,7 @@ def mix_rows(
 
 
 def _evening(rows: pd.DataFrame) -> bool:
-    return bool(rows.get("evening", pd.Series(False, index=rows.index)).eq(True).any())
+    return flag_of(rows, "evening")
 
 
 def mix_step(
@@ -281,7 +282,7 @@ def mix_step(
         log = read_log(path) if log_exists(path) else None
         rows = log[log.index.normalize() == delivery] if log is not None else None
         if rows is None or rows.empty or _evening(rows[rows["kind"] == "h"]) != evening:
-            print(f"mix: no {'evening' if evening else 'morning'} nets for {delivery:%Y-%m-%d}")
+            logger.info("mix: no %s nets for %s", "evening" if evening else "morning", f"{delivery:%Y-%m-%d}")
             return False
         cal = (
             T0Calibration.from_dir(out_dir, prices)
@@ -292,10 +293,10 @@ def mix_step(
         out["t0_missing"] = t0 is None
         _write_partitions(Path(out_dir) / MIX_LOG_DIR, out)
         recal = f", t0 PIT days {out['t0_recal_days'].iloc[0]}" if "t0_recal_days" in out else ""
-        print(f"mix: {delivery:%Y-%m-%d} logged ({out['components'].iloc[0]}{recal})")
+        logger.info("mix: %s logged (%s%s)", f"{delivery:%Y-%m-%d}", out["components"].iloc[0], recal)
         return True
     except Exception as e:  # noqa: BLE001 - shadow path: nothing here may cost the day
-        print(f"::warning::mix step failed ({type(e).__name__}: {e})")
+        logger.warning("::warning::mix step failed (%s: %s)", type(e).__name__, e)
         return False
 
 
@@ -321,8 +322,7 @@ def read_t0(out_dir: Path, log_dir: str = T0_LOG_DIR) -> pd.DataFrame | None:
     return log[~log.index.duplicated(keep="last")].sort_index()
 
 
-def _flag(rows: pd.DataFrame | None, col: str) -> bool:
-    return rows is not None and col in rows and bool(rows[col].eq(True).any())
+_flag = flag_of
 
 
 def _complete(rows: pd.DataFrame | None):
@@ -404,6 +404,7 @@ def t0_site_rows(
         str(t0["generated_utc"].iloc[0]),
         evening=_flag(t0, "evening"),
         load_surrogate=_flag(t0, "load_surrogate"),
+        neighbour_surrogate=_flag(t0, "neighbour_surrogate"),
         flat_quarters=flat,
         **({"t0_recal_days": recal} if recal is not None else {}),
     )
@@ -456,7 +457,7 @@ def site_days(
     for day in sorted({*t0_days, *logged}):
         nets, t0, mix = nets_days.get(day), t0_days.get(day), logged.get(day)
         if t0 is not None and len(t0) != 24:
-            print(f"site: t0 rows for {day:%Y-%m-%d} incomplete ({len(t0)} hours), not used")
+            logger.info("site: t0 rows for %s incomplete (%d hours), not used", f"{day:%Y-%m-%d}", len(t0))
             t0 = None
         try:
             if "t0" in models and t0 is not None:
@@ -470,7 +471,7 @@ def site_days(
             elif t0 is not None and _complete(nets) is not None:
                 out["mix"][day] = site_mix_rows(nets, t0, cal)
         except Exception as e:  # noqa: BLE001 - one day's blocks, never the site
-            print(f"::warning::site: t0/mix blocks of {day:%Y-%m-%d} skipped ({e})")
+            logger.warning("::warning::site: t0/mix blocks of %s skipped (%s)", f"{day:%Y-%m-%d}", e)
     return out
 
 
@@ -496,6 +497,40 @@ def blend_t0(ft: pd.DataFrame, zs: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(w * a + (1 - w) * b, index=idx, columns=T0_COLS)
 
 
+def _pub_key(rows: pd.DataFrame) -> tuple[str, str, str] | None:
+    """Identity key (model_label, ft_generated_utc, zs_generated_utc) of a frozen day."""
+    h = rows[rows["kind"] == "h"]
+    if len(h) != 24 or "model_label" not in h or "ft_generated_utc" not in h:
+        return None
+    zs_gen = str(h["zs_generated_utc"].iloc[0]) if "zs_generated_utc" in h else ""
+    if zs_gen == "nan":
+        zs_gen = ""
+    return (str(h["model_label"].iloc[0]), str(h["ft_generated_utc"].iloc[0]), zs_gen)
+
+
+def freeze_t0ft_days(out_dir: Path, block_days: dict, since: pd.Timestamp) -> int:
+    """Persist calibrated t0ft/blend days (`>= since`) into `t0ft_pub_log/` once per
+    (model_label, ft_generated_utc, zs_generated_utc), so later post-auction refreshes
+    never retroactively mutate published quantiles or re-run calibration."""
+    pub_dir = Path(out_dir) / T0FT_PUB_LOG_DIR
+    existing = read_partitions(pub_dir)
+    frozen = by_day(existing) if existing is not None else {}
+    to_write = []
+    for day, rows in sorted(block_days.items()):
+        if day < since:
+            continue
+        key = _pub_key(rows)
+        if key is None:
+            continue
+        if day in frozen and _pub_key(frozen[day]) == key:
+            continue
+        to_write.append(rows)
+    if not to_write:
+        return 0
+    _write_partitions(pub_dir, pd.concat(to_write))
+    return len(to_write)
+
+
 def t0ft_block_days(
     nets_block: dict,
     out_dir: Path,
@@ -517,35 +552,86 @@ def t0ft_block_days(
     `blend_from`: from that delivery day on, the day's rows are the blend with the
     zero-shot t0 (blend_t0), recalibrated on the same blend of both histories, quarters
     from the fine-tuned t0's logged shape, labelled T0_BLEND_LABEL. A day without 24
-    zero-shot rows of the same edition keeps the fine-tuned t0 alone."""
+    zero-shot rows of the same edition keeps the fine-tuned t0 alone.
+
+    When `prices` are given and frozen published rows in `t0ft_pub_log/` already match
+    the day's standing raw forecast(s), those frozen rows are returned verbatim without
+    re-calibrating."""
     out = dict(nets_block)
     log = read_t0(out_dir, T0FT_LOG_DIR)
     if log is None:
         return out
-    cal = (
-        T0Calibration.from_dir(out_dir, prices, T0FT_SEED_NAME, T0FT_LOG_DIR)
-        if prices is not None
-        else None
-    )
     zs_log = read_t0(out_dir) if blend_from is not None else None
     zs_days = by_day(zs_log) if zs_log is not None else {}
+    frozen_log = read_partitions(Path(out_dir) / T0FT_PUB_LOG_DIR) if prices is not None else None
+    frozen = by_day(frozen_log) if frozen_log is not None else {}
+
+    cal = None
     blend_cal = None
-    if zs_days and prices is not None:
-        ft_hist = t0_history(out_dir, T0FT_SEED_NAME, T0FT_LOG_DIR)
-        blend_cal = T0Calibration(blend_t0(ft_hist, t0_history(out_dir)), prices)
+    cal_built = False
+    blend_cal_built = False
+
+    def get_cal():
+        nonlocal cal, cal_built
+        if not cal_built:
+            cal = (
+                T0Calibration.from_dir(out_dir, prices, T0FT_SEED_NAME, T0FT_LOG_DIR)
+                if prices is not None
+                else None
+            )
+            cal_built = True
+        return cal
+
+    def get_blend_cal():
+        nonlocal blend_cal, blend_cal_built
+        if not blend_cal_built:
+            if zs_days and prices is not None:
+                ft_hist = t0_history(out_dir, T0FT_SEED_NAME, T0FT_LOG_DIR)
+                blend_cal = T0Calibration(blend_t0(ft_hist, t0_history(out_dir)), prices)
+            blend_cal_built = True
+        return blend_cal
+
     for day, t0 in by_day(log).items():
         if day < since:
             continue
         if len(t0) != 24:
-            print(f"site: t0-ft rows for {day:%Y-%m-%d} incomplete ({len(t0)} hours), not used")
+            logger.info("site: t0-ft rows for %s incomplete (%d hours), not used", f"{day:%Y-%m-%d}", len(t0))
             continue
         try:
+            ft_gen = str(t0["generated_utc"].iloc[0])
             zs = zs_days.get(day) if blend_from is not None and day >= blend_from else None
-            if zs is not None and len(zs) == 24 and _flag(zs, "evening") == _flag(t0, "evening"):
-                rows = t0.drop(columns=T0_COLS).join(blend_t0(t0, zs))
-                out[day] = t0_site_rows(rows, None, blend_cal).assign(model_label=T0_BLEND_LABEL)
+            use_blend = (
+                zs is not None and len(zs) == 24 and _flag(zs, "evening") == _flag(t0, "evening")
+            )
+            label = T0_BLEND_LABEL if use_blend else T0FT_LABEL
+            zs_gen = str(zs["generated_utc"].iloc[0]) if use_blend else ""
+            if day in frozen and _pub_key(frozen[day]) == (label, ft_gen, zs_gen):
+                out[day] = frozen[day]
                 continue
-            out[day] = t0_site_rows(t0, None, cal).assign(model_label=T0FT_LABEL)
+            if use_blend:
+                if ft_gen == zs_gen:
+                    stamp = ft_gen
+                else:
+                    try:
+                        stamp = max((ft_gen, zs_gen), key=pd.Timestamp)
+                    except ValueError:
+                        stamp = max(ft_gen, zs_gen)
+                rows = t0.drop(columns=T0_COLS).join(blend_t0(t0, zs))
+                rows = rows.assign(
+                    generated_utc=stamp,
+                    load_surrogate=_flag(t0, "load_surrogate") or _flag(zs, "load_surrogate"),
+                )
+                out[day] = t0_site_rows(rows, None, get_blend_cal()).assign(
+                    model_label=T0_BLEND_LABEL,
+                    ft_generated_utc=ft_gen,
+                    zs_generated_utc=zs_gen,
+                )
+                continue
+            out[day] = t0_site_rows(t0, None, get_cal()).assign(
+                model_label=T0FT_LABEL,
+                ft_generated_utc=ft_gen,
+                zs_generated_utc="",
+            )
         except Exception as e:  # noqa: BLE001 - one day's block, never the site
-            print(f"::warning::site: t0-ft block of {day:%Y-%m-%d} skipped ({e})")
+            logger.warning("::warning::site: t0-ft block of %s skipped (%s)", f"{day:%Y-%m-%d}", e)
     return out

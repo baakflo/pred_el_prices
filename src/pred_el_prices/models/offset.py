@@ -96,13 +96,16 @@ def fit_predict(
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
 
-    scaler = InvariantScaler().fit(x_train[:, :-n_unscaled])
+    x_to_scale = x_train[:, :-n_unscaled] if n_unscaled > 0 else x_train
+    scaler = InvariantScaler().fit(x_to_scale)
 
     def scaled(x):
-        return torch.tensor(
-            np.hstack([scaler.transform(x[:, :-n_unscaled]), x[:, -n_unscaled:]]),
-            dtype=torch.float32,
+        arr = (
+            np.hstack([scaler.transform(x[:, :-n_unscaled]), x[:, -n_unscaled:]])
+            if n_unscaled > 0
+            else scaler.transform(x)
         )
+        return torch.tensor(arr, dtype=torch.float32)
 
     def t(a):
         return None if a is None else torch.tensor(a, dtype=torch.float32)
@@ -145,6 +148,8 @@ def fit_predict(
             if stale >= config.patience:
                 break
 
+    if best_state is None:
+        raise RuntimeError("training diverged: validation loss was never finite")
     model.load_state_dict(best_state)
     model.eval()
     with torch.no_grad():

@@ -18,14 +18,20 @@ again; quarter-hours = hourly percentiles + one median shape (models/qh_shape.py
 the shape model refit on history through D-2.
 """
 
-from dataclasses import dataclass
+from __future__ import annotations
+
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 
-from pred_el_prices.experiments.qnn_de import (
+from pred_el_prices.features.dataset import FUEL_SETTLEMENT_LAG_DAYS, NEIGHBOUR_ZONES
+from pred_el_prices.features.tso_areas import entsoe_de_series
+from pred_el_prices.log import get_logger
+from pred_el_prices.models import qh_shape, recalibrate
+from pred_el_prices.models.qnn_features import (
     NEIGHBOUR_COLS,
     PRICE_BOUNDS,
     PRICE_COL,
@@ -35,14 +41,45 @@ from pred_el_prices.experiments.qnn_de import (
     fuel_cost,
     stretches_from_frame,
 )
-from pred_el_prices.features.dataset import FUEL_SETTLEMENT_LAG_DAYS, NEIGHBOUR_ZONES
-from pred_el_prices.features.tso_areas import entsoe_de_series
-from pred_el_prices.models import qh_shape, recalibrate
-from pred_el_prices.models.qnn import FittedNet, QNNConfig, fit, predict
 from pred_el_prices.models.recalibrate import MIN_PIT_DAYS, PIT_WINDOW_DAYS
 from pred_el_prices.pipeline import cache
 from pred_el_prices.pipeline.entsoe import resample_hourly
-from pred_el_prices.production.site import QH_START, R_COLS
+from pred_el_prices.production.site import R_COLS
+from pred_el_prices.production.surrogates import (
+    QHInputs,
+    neighbour_load_surrogate,
+    own_res_total,
+    quarter_shape,
+)
+
+if TYPE_CHECKING:
+    from pred_el_prices.models.qnn import FittedNet
+
+logger = get_logger(__name__)
+__all__ = [
+    "BODY",
+    "HEADS",
+    "LOAD_NB_COLS",
+    "N_SEEDS",
+    "N_UNSCALED",
+    "TRAIN_START",
+    "WINDOW_DAYS",
+    "QHInputs",
+    "forecast_day",
+    "gate_inputs",
+    "gate_row",
+    "load_history",
+    "monday_of",
+    "neighbour_load_surrogate",
+    "next_monday",
+    "predict_raw",
+    "quarter_forecast",
+    "quarter_shape",
+    "recalibrate_day",
+    "seed_pit",
+    "train_ensemble",
+    "training_set",
+]
 
 HEADS = ("jsu", "quantile")
 N_SEEDS = 12
@@ -75,6 +112,8 @@ def next_monday(day: pd.Timestamp) -> pd.Timestamp:
 
 def _fit_one(x, y, config, seed):
     import torch
+
+    from pred_el_prices.models.qnn import fit
 
     torch.set_num_threads(1)
     return fit(x, y, N_UNSCALED, config, seed)
@@ -122,6 +161,8 @@ def train_ensemble(
 ) -> tuple[list[FittedNet], dict]:
     """Fit the weekly ensemble; returns (networks, meta) for models.qnn.save_bundle."""
     from joblib import Parallel, delayed
+
+    from pred_el_prices.models.qnn import QNNConfig
 
     x, y, row_days = training_set(dataset, monday, window_days)
     if len(row_days) < min_days:
@@ -223,71 +264,23 @@ def gate_inputs(
 def _fuel(cache_dir: Path, delivery: pd.Timestamp) -> np.ndarray:
     """(TTF, EUA) for the delivery day, exactly as the dataset + load_days build them."""
     fuels = cache.load(cache_dir, "fuels_daily")
+    if fuels.empty or "ttf_gas_eur_mwh" not in fuels.columns:
+        raise RuntimeError(f"no cached fuel settlements for {delivery:%Y-%m-%d}")
     lagged = fuels.copy()
     lagged.index = lagged.index + pd.Timedelta(days=FUEL_SETTLEMENT_LAG_DAYS)
     # as the dataset: per column, the last valid settlement at-or-before D. yfinance's
     # newest row is often ragged (TTF set, EUA NaN); an EUA of 0 there once cut the
     # fuel-cost scale ~15 % and shifted whole live days down (2026-09-27..10-16)
-    ttf = lagged["ttf_gas_eur_mwh"].loc[:delivery].dropna().iloc[-1]
+    ttf_s = lagged["ttf_gas_eur_mwh"].loc[:delivery].dropna()
+    if ttf_s.empty:
+        raise RuntimeError(f"no TTF settlement at or before {delivery:%Y-%m-%d}")
+    ttf = ttf_s.iloc[-1]
     eua = (
         lagged["eua_proxy_usd"].loc[:delivery].dropna()
         if "eua_proxy_usd" in lagged
         else pd.Series(dtype=float)
     )
     return np.array([ttf, eua.iloc[-1] if len(eua) else 0.0])
-
-
-def neighbour_load_surrogate(
-    features: pd.DataFrame, cache_dir: Path, delivery: pd.Timestamp
-) -> pd.Series:
-    """Substitute for the summed neighbour load forecast of `delivery` (MW, 24 hours).
-
-    For the evening edition (21:35 UTC on D-2): the neighbours' forecasts for D are not
-    published yet. One HGB model on the 9-zone sum, per hour, with inputs that exist
-    then:
-    - the same hour 24 h earlier (UTC 22-23 of D-1 are the next local day: 48 h earlier);
-    - the same hour 7 days earlier;
-    - hour, weekday of the day and of the day before, day of year, DE holiday shares;
-    - ENS temperature and radiation stats (the delivery day's rows are the evening's
-      12Z run).
-    Trained on target days <= D-2 (fully published by then).
-    """
-    from pred_el_prices.features.holidays import holiday_share
-
-    parts = []
-    for zone in NEIGHBOUR_ZONES:
-        z = cache.load(cache_dir, f"entsoe/{zone}/load_forecast")
-        if z.empty:
-            raise RuntimeError(f"no {zone} load-forecast cache")
-        parts.append(resample_hourly(z[["Forecasted Load"]])["Forecasted Load"].rename(zone))
-    # a zone's missing hour: its last published value, as training's ffill does
-    total = pd.concat(parts, axis=1).ffill().sum(axis=1, min_count=len(parts)).dropna()
-    hours = pd.date_range(delivery, periods=24, freq="1h", tz="UTC")
-    if not hours.isin(features.index).all():
-        raise RuntimeError(f"ENS features for delivery day {delivery:%Y-%m-%d} missing")
-    weather = [c for c in features.columns if c.startswith(("t2m_", "ssrd_"))]
-
-    def design(idx: pd.DatetimeIndex) -> pd.DataFrame:
-        x = features.loc[idx, weather].copy()
-        late = idx.hour >= 22  # the next local day: not published 24 h ahead
-        lag1 = np.where(late, idx - pd.Timedelta(hours=48), idx - pd.Timedelta(hours=24))
-        x["lag1"] = total.reindex(pd.DatetimeIndex(lag1)).to_numpy()
-        x["lag7"] = total.reindex(idx - pd.Timedelta(days=7)).to_numpy()
-        x["hour"] = idx.hour
-        x["weekday"] = idx.dayofweek
-        x["weekday_prev"] = (idx - pd.Timedelta(days=1)).dayofweek
-        x["doy"] = idx.dayofyear
-        for off in (-1, 0, 1):
-            x[f"holiday_{off:+d}"] = holiday_share(idx, off)
-        return x
-
-    train = features.index.intersection(total.index)
-    train = train[train < delivery - pd.Timedelta(days=1)]
-    from sklearn.ensemble import HistGradientBoostingRegressor
-
-    model = HistGradientBoostingRegressor(random_state=0)
-    model.fit(design(train), total.reindex(train))
-    return pd.Series(model.predict(design(hours)).clip(min=0.0), index=hours)
 
 
 def gate_row(
@@ -301,7 +294,7 @@ def gate_row(
     """The network input row for `delivery` (1, n_features) and its fuel-cost scale.
 
     History (D-7..D-1) comes from `dataset` exactly as training builds it
-    (experiments.qnn_de.load_days, neighbours="load"); the delivery day's exogenous
+    (models.qnn_features.load_days, neighbours="load"); the delivery day's exogenous
     block from the arguments. D-1's UTC 22-23 may be absent: the gate-safe design drops
     the lag-1 hours 22-23 on every row, so they never reach the network.
     """
@@ -341,6 +334,8 @@ def gate_row(
 
 def predict_raw(nets: list[FittedNet], x: np.ndarray, scale: float) -> np.ndarray:
     """Vincentized percentiles (24, 99) EUR/MWh: mean over networks, sorted, clipped."""
+    from pred_el_prices.models.qnn import predict
+
     q = np.mean([predict(n, x)[0] for n in nets], axis=0) * scale
     return np.clip(np.sort(q, axis=-1), *PRICE_BOUNDS)
 
@@ -385,87 +380,6 @@ def load_history(seed_path: Path | None, log_path: Path | None) -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ quarter-hours
-
-
-@dataclass
-class QHInputs:
-    """Quarter-hour shape inputs from the caches: TSO 15-min load forecast, TSO hourly
-    wind/solar (training side only), 15-min prices (targets)."""
-
-    load15: pd.Series
-    solar_h: pd.Series
-    wind_h: pd.Series
-    price15: pd.Series
-
-    @classmethod
-    def from_cache(cls, cache_dir: Path) -> "QHInputs":
-        from pred_el_prices.production.site import quarter_prices
-
-        start = QH_START - pd.Timedelta(days=2)
-        # the DE_LU aggregates with the control-area step-in (features/tso_areas.py)
-        load15 = entsoe_de_series(cache_dir, "load_forecast_mw", "15min", start)
-        ws = {
-            c: entsoe_de_series(cache_dir, c, "1h", start)
-            for c in ("solar_forecast_mw", "wind_onshore_forecast_mw", "wind_offshore_forecast_mw")
-        }
-        return cls(
-            load15.dropna(),
-            ws["solar_forecast_mw"],
-            ws["wind_onshore_forecast_mw"] + ws["wind_offshore_forecast_mw"],
-            quarter_prices(cache_dir),
-        )
-
-
-def quarter_shape(
-    q50_hourly: pd.Series,
-    delivery: pd.Timestamp,
-    res_parts: pd.DataFrame,
-    p_hist: pd.Series,
-    qh: QHInputs,
-    load_hourly: pd.Series | None = None,
-) -> pd.Series | None:
-    """The delivery day's 96 quarter-hour deviations from their hour (EUR/MWh, zero mean
-    within each hour): the median shape model refit on history through D-2. None without
-    the delivery day's 15-min load forecast or with too little training history.
-
-    `q50_hourly`: the day's hourly median forecast; `p_hist`: past hourly medians (the
-    shape's price feature). `load_hourly` (the evening edition's DE load surrogate): no
-    15-min TSO load exists for D yet, so the delivery day's quarter-hour load is this
-    hourly series interpolated through the hour centres (as own RES is), held flat at the
-    edges.
-    """
-    quarters = pd.date_range(delivery, periods=96, freq="15min")
-    p_hour = pd.concat([p_hist[p_hist.index < delivery].dropna(), q50_hourly])
-
-    # gate-time inputs for the delivery day (as replay_page_data.py): the ramps need the
-    # hour before and after; UTC 22-23 load from 24 h earlier; own RES held flat outside
-    hrs = pd.date_range(delivery - pd.Timedelta(hours=1), periods=26, freq="1h")
-    if load_hourly is not None:
-        ld = qh_shape.interp_quarters(load_hourly.reindex(hrs).ffill().bfill())
-    else:
-        ld = qh.load15.reindex(pd.date_range(hrs[0], periods=104, freq="15min"))
-        b = ld.index >= delivery + pd.Timedelta(hours=22)
-        ld[b] = qh.load15.reindex(ld.index[b] - pd.Timedelta(days=1)).to_numpy()
-    solar = res_parts["solar_forecast_mw"].reindex(hrs).ffill().bfill()
-    wind = (
-        (res_parts["wind_onshore_forecast_mw"] + res_parts["wind_offshore_forecast_mw"])
-        .reindex(hrs)
-        .ffill()
-        .bfill()
-    )
-    if ld.reindex(quarters).isna().any():
-        print(f"nets: no 15-min load forecast for {delivery:%Y-%m-%d}; hourly repeated x4")
-        return None
-    f_d = qh_shape.features(ld, solar, wind, p_hour).reindex(quarters)
-
-    y = qh_shape.target(qh.price15)
-    f_all = qh_shape.features(qh.load15, qh.solar_h, qh.wind_h, p_hour)
-    tr = f_all.index[f_all.index.normalize() <= delivery - pd.Timedelta(days=2)]
-    f_tr = f_all.loc[tr.intersection(y.index)].dropna()
-    if len(f_tr) < 96 * MIN_PIT_DAYS:
-        print(f"nets: {len(f_tr)} shape training quarters (no median history?); repeated x4")
-        return None
-    return qh_shape.fit_predict(f_tr, y, f_d)
 
 
 def quarter_forecast(
@@ -514,8 +428,6 @@ def forecast_day(
     15-minute shape runs on the interpolated DE surrogate (as does any morning run that
     fell back to the surrogate).
     """
-    from pred_el_prices.daily_forecast import own_res_total
-
     trained = pd.Timestamp(meta["trained_through"], tz="UTC")
     if trained > delivery - pd.Timedelta(days=2):
         raise RuntimeError(
